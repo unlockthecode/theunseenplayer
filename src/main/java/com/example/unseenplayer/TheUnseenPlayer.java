@@ -9,6 +9,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.example.unseenplayer.event.EventEngine;
+import com.example.unseenplayer.event.EventTypeRegistry;
+import com.example.unseenplayer.event.types.DoorEvent;
+import com.example.unseenplayer.event.types.MinedSpotEvent;
+import com.example.unseenplayer.event.types.MissingTorchEvent;
 import com.example.unseenplayer.state.PersistentStateManager;
 
 /**
@@ -35,6 +39,11 @@ public class TheUnseenPlayer implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTED.register(PersistentStateManager::onServerStarted);
 		ServerLifecycleEvents.SERVER_STARTED.register(EventEngine::initialize);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PersistentStateManager::onServerStopping);
+
+		// Phase 3 event types: small, believable traces of habitation (§5).
+		EventTypeRegistry.register(DoorEvent.TYPE);
+		EventTypeRegistry.register(MissingTorchEvent.TYPE);
+		EventTypeRegistry.register(MinedSpotEvent.TYPE);
 		LOGGER.info("[The Unseen Player] initialized");
 	}
 

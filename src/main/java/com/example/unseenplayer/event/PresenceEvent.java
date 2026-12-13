@@ -52,6 +52,13 @@ public abstract class PresenceEvent {
 	 */
 	public abstract net.minecraft.core.BlockPos anchor();
 
+	/**
+	 * Discovers this event's concrete target in the world (e.g. picks a
+	 * door). Called once before validation; returning false aborts the event
+	 * silently — the presence simply "decided not to".
+	 */
+	protected abstract boolean prepare(ServerLevel level);
+
 	/** Additional per-event validation; base rules already ran. */
 	protected abstract boolean validateSelf(ServerLevel level);
 
@@ -98,7 +105,7 @@ public abstract class PresenceEvent {
 		if (state != EventState.PROPOSED) {
 			return false;
 		}
-		if (!EventValidator.validate(level, this) || !validateSelf(level)) {
+		if (!prepare(level) || !EventValidator.validate(level, this) || !validateSelf(level)) {
 			return false;
 		}
 		// Journal BEFORE the first mutation so a crash mid-execute is
@@ -150,7 +157,7 @@ public abstract class PresenceEvent {
 			snapshots.add(snapshot.save());
 		}
 		tag.put("Undo", snapshots);
-		return tag;
+		return saveSelf(tag);
 	}
 
 	/** Restores base fields from NBT (state + undo snapshots). */
@@ -160,5 +167,11 @@ public abstract class PresenceEvent {
 		for (Tag snapshotTag : tag.getListOrEmpty("Undo")) {
 			undoSnapshots.add(BlockSnapshot.load((CompoundTag) snapshotTag, registries));
 		}
+		restoreSelf(tag, registries);
+	}
+
+	/** Hook for subclass-specific serialization. Default: nothing to save. */
+	protected CompoundTag saveSelf(CompoundTag tag) {
+		return tag;
 	}
 }
