@@ -105,7 +105,15 @@ public final class PersistentStateManager {
 		if (loaded.isEmpty()) {
 			PresenceStateData fresh = PresenceStateData.createNew(now);
 			state = fresh;
-			persist();
+			// Write directly: persist() requires the static instance, which
+			// is not assigned until after this constructor returns (Phase 9
+			// disposable-world test caught the fresh-world crash here).
+			try {
+				PresenceStateStorage.write(server, fresh);
+			} catch (Exception e) {
+				TheUnseenPlayer.LOGGER.error(
+						"[The Unseen Player] Failed to write initial world state.", e);
+			}
 			return fresh;
 		}
 		PresenceStateData existing = loaded.get();
