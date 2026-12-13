@@ -6,9 +6,12 @@ import java.util.concurrent.ThreadLocalRandom;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 
 import com.example.unseenplayer.TheUnseenPlayer;
+import com.example.unseenplayer.memory.LocationKind;
+import com.example.unseenplayer.memory.MemoryManager;
 import com.example.unseenplayer.state.PersistentStateManager;
 
 /**
@@ -67,7 +70,36 @@ public final class EventEngine {
 		if (candidate.isEmpty()) {
 			return;
 		}
-		candidate.get().run(overworld, journal);
+		PresenceEvent event = candidate.get();
+		if (event.run(overworld, journal)) {
+			onCommitted(event);
+		}
+	}
+
+	/**
+	 * After a committed event: memory records the activity (locations,
+	 * project progress, occasional new project — Phase 4) and the abstract
+	 * inventory is updated (§5 resource requirements).
+	 */
+	private static void onCommitted(PresenceEvent event) {
+		String path = event.typeId().getPath();
+		BlockPos anchor = event.anchor();
+		if (anchor == null) {
+			return;
+		}
+		switch (path) {
+			case "door" -> MemoryManager.onEventCommitted(anchor, LocationKind.SHELTER);
+			case "altered_chest" -> MemoryManager.onEventCommitted(anchor, LocationKind.CACHE);
+			case "missing_torch" -> {
+				MemoryManager.onEventCommitted(anchor, LocationKind.SHELTER);
+				MemoryManager.inventoryAdd("torch", 1);
+			}
+			case "mined_spot" -> {
+				MemoryManager.onEventCommitted(anchor, LocationKind.MINE);
+				MemoryManager.inventoryAdd("stone", 1 + java.util.concurrent.ThreadLocalRandom.current().nextInt(2));
+			}
+			default -> MemoryManager.onEventCommitted(anchor, LocationKind.ROUTE);
+		}
 	}
 
 	private static Optional<PresenceEvent> pickCandidate() {

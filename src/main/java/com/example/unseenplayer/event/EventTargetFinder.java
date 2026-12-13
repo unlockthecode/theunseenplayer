@@ -55,6 +55,21 @@ public final class EventTargetFinder {
 
 	private static Optional<BlockPos> findMatching(ServerLevel level, BlockPredicate predicate) {
 		ThreadLocalRandom random = ThreadLocalRandom.current();
+		// Memory bias (Phase 4, §4): the presence prefers places it "knows".
+		// With some probability the search centers on a remembered location
+		// instead of the players' surroundings.
+		if (com.example.unseenplayer.memory.MemoryManager.current().isPresent() && random.nextDouble() < 0.40) {
+			var locations = com.example.unseenplayer.memory.MemoryManager.current().get().knownLocations();
+			if (!locations.isEmpty()) {
+				var memoryCenter = locations.get(random.nextInt(locations.size())).pos();
+				for (int i = 0; i < MAX_SAMPLES; i++) {
+					BlockPos candidate = sampleNear(level, memoryCenter, random);
+					if (candidate != null && predicate.test(candidate, level.getBlockState(candidate))) {
+						return Optional.of(candidate);
+					}
+				}
+			}
+		}
 		for (ServerPlayer player : level.players()) {
 			BlockPos center = player.blockPosition();
 			for (int i = 0; i < MAX_SAMPLES; i++) {

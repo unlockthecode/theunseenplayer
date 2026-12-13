@@ -14,6 +14,7 @@ import com.example.unseenplayer.event.types.AlteredChestEvent;
 import com.example.unseenplayer.event.types.DoorEvent;
 import com.example.unseenplayer.event.types.MinedSpotEvent;
 import com.example.unseenplayer.event.types.MissingTorchEvent;
+import com.example.unseenplayer.memory.MemoryManager;
 import com.example.unseenplayer.state.PersistentStateManager;
 
 /**
@@ -38,8 +39,12 @@ public class TheUnseenPlayer implements ModInitializer {
 		// on top of it (Phase 2). Simulation systems are added phase by
 		// phase — see THE_UNSEEN_PLAYER_DESIGN.md section 18.
 		ServerLifecycleEvents.SERVER_STARTED.register(PersistentStateManager::onServerStarted);
+		// Memory loads after state (it seeds tendencies from the world id) and
+		// before the engine (which consults it). Phase 4.
+		ServerLifecycleEvents.SERVER_STARTED.register(MemoryManager::onServerStarted);
 		ServerLifecycleEvents.SERVER_STARTED.register(EventEngine::initialize);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PersistentStateManager::onServerStopping);
+		ServerLifecycleEvents.SERVER_STOPPING.register(MemoryManager::onServerStopping);
 
 		// Phase 3 event types: small, believable traces of habitation (§5).
 		EventTypeRegistry.register(DoorEvent.TYPE);
