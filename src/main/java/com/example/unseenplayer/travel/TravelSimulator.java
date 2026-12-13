@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 
 import com.example.unseenplayer.TheUnseenPlayer;
 import com.example.unseenplayer.memory.LocationKind;
+import com.example.unseenplayer.config.ConfigManager;
 import com.example.unseenplayer.memory.MemoryManager;
 
 /**
@@ -81,6 +82,9 @@ public final class TravelSimulator {
 	 * from anywhere it knows. Emergent, never timer-driven (§4).
 	 */
 	public static void maybeBeginJourney(long now) {
+		if (!ConfigManager.get().travel) {
+			return; // Travel disabled (§12): the presence stays put.
+		}
 		var memory = MemoryManager.current();
 		if (memory.isEmpty() || memory.get().knownLocations().isEmpty()) {
 			return;

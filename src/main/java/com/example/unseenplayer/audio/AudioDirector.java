@@ -16,6 +16,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import com.example.unseenplayer.TheUnseenPlayer;
+import com.example.unseenplayer.config.ConfigManager;
 
 /**
  * The presence's audible life (§9, §16).
@@ -68,6 +69,9 @@ public final class AudioDirector {
 		if (scheduled) {
 			return;
 		}
+		if (!ConfigManager.get().audio) {
+			return; // Simulated sounds disabled (§12): permanent silence.
+		}
 		ServerLevel overworld = server.overworld();
 		nextSceneTick = (overworld == null ? 0 : overworld.getGameTime()) + randomQuietGap();
 		ServerTickEvents.END_SERVER_TICK.register(AudioDirector::tick);
@@ -77,10 +81,11 @@ public final class AudioDirector {
 
 	private static long randomQuietGap() {
 		ThreadLocalRandom rng = ThreadLocalRandom.current();
+		double factor = ConfigManager.get().gapFactor();
 		if (rng.nextDouble() < LONG_SILENCE_CHANCE) {
-			return rng.nextLong(MIN_LONG_QUIET_TICKS, MAX_LONG_QUIET_TICKS);
+			return (long) (rng.nextLong(MIN_LONG_QUIET_TICKS, MAX_LONG_QUIET_TICKS) * factor);
 		}
-		return rng.nextLong(MIN_QUIET_TICKS, MAX_QUIET_TICKS);
+		return (long) (rng.nextLong(MIN_QUIET_TICKS, MAX_QUIET_TICKS) * factor);
 	}
 
 	private static void tick(MinecraftServer server) {

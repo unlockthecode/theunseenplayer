@@ -5,6 +5,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.core.BlockPos;
 
 import com.example.unseenplayer.TheUnseenPlayer;
+import com.example.unseenplayer.config.ConfigManager;
 import com.example.unseenplayer.memory.MemoryManager;
 
 /**
@@ -29,6 +30,9 @@ public final class DimensionTravel {
 	 * a crossing (or return trip) started.
 	 */
 	public static boolean maybeCross(long now) {
+		if (!ConfigManager.get().dimensionActivity) {
+			return false; // Dimension crossings disabled (§12).
+		}
 		TravelState current = MemoryManager.travel().orElse(TravelState.IDLE_OVERWORLD_SPAWN);
 		if (current.isTraveling(now)) {
 			return false;

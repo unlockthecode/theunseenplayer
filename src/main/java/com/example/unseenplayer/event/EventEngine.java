@@ -10,6 +10,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 
 import com.example.unseenplayer.TheUnseenPlayer;
+import com.example.unseenplayer.config.ConfigManager;
+import com.example.unseenplayer.debug.DebugLogger;
 import com.example.unseenplayer.memory.LocationKind;
 import com.example.unseenplayer.memory.MemoryManager;
 import com.example.unseenplayer.state.PersistentStateManager;
@@ -60,8 +62,10 @@ public final class EventEngine {
 	}
 
 	private static long randomGap() {
-		// Uniform in [min, max] — no fixed rhythm to learn.
-		return ThreadLocalRandom.current().nextLong(MIN_GAP_TICKS, MAX_GAP_TICKS);
+		// Uniform in [min, max] — no fixed rhythm to learn. Intensity (§12)
+		// scales the quiet band without ever making it rhythmic.
+		long gap = ThreadLocalRandom.current().nextLong(MIN_GAP_TICKS, MAX_GAP_TICKS);
+		return (long) (gap * ConfigManager.get().gapFactor());
 	}
 
 	/** Called by the offline simulator (§11): bounded catch-up events. */
@@ -110,8 +114,14 @@ public final class EventEngine {
 			return;
 		}
 		PresenceEvent event = candidate.get();
+		DebugLogger.proposed(event.typeId().getPath(), event.eventId());
 		if (event.run(active, journal)) {
+			DebugLogger.committed(event.typeId().getPath(), event.eventId(),
+					event.anchor(), active.dimension().identifier().toString());
 			onCommitted(event, active == overworld);
+		} else {
+			DebugLogger.skipped(event.typeId().getPath(), event.eventId(),
+					"validation or execution failed");
 		}
 	}
 
@@ -183,9 +193,32 @@ public final class EventEngine {
 		if (types.isEmpty()) {
 			return Optional.empty();
 		}
-		EventType<?> type = types.get(ThreadLocalRandom.current().nextInt(types.size()));
+		EventType<?> type = null;
+		for (int i = 0; i < types.size(); i++) {
+			EventType<?> pick = types.get(ThreadLocalRandom.current().nextInt(types.size()));
+			if (categoryEnabled(pick.id().getPath())) {
+				type = pick;
+				break;
+			}
+			DebugLogger.skipped(pick.id().getPath(), -1L, "category disabled in config");
+		}
+		if (type == null) {
+			return Optional.empty(); // Nothing enabled: the presence rests.
+		}
 		long id = PersistentStateManager.allocateEventId();
 		long now = System.currentTimeMillis();
 		return Optional.of(type.create(id, now));
+	}
+
+	/** §12 category toggles: a disabled activity simply never happens. */
+	private static boolean categoryEnabled(String path) {
+		var cfg = ConfigManager.get();
+		return switch (path) {
+			case "altered_chest" -> cfg.storageEvents;
+			case "small_cairn" -> cfg.constructionEvents;
+			case "shaft_stub" -> cfg.miningEvents;
+			case "vanished_animal" -> cfg.animalEvents;
+			default -> cfg.ordinaryEvents;
+		};
 	}
 }

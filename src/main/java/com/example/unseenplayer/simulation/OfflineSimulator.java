@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 
 import com.example.unseenplayer.TheUnseenPlayer;
+import com.example.unseenplayer.config.ConfigManager;
 import com.example.unseenplayer.event.EventEngine;
 import com.example.unseenplayer.memory.MemoryManager;
 import com.example.unseenplayer.state.PersistentStateManager;
@@ -40,6 +41,12 @@ public final class OfflineSimulator {
 		long elapsed = Math.min(PersistentStateManager.consumeElapsedMillis(), MAX_ELAPSED_MILLIS);
 		if (elapsed <= 0) {
 			// First install (§15: no introductory event) or clock moved back.
+			PersistentStateManager.markSimulated(now);
+			return;
+		}
+		if (!ConfigManager.get().offlineSimulation) {
+			// Disabled (§12): still mark the timestamp so nothing piles up
+			// if the player re-enables it later (§20 bounded simulation).
 			PersistentStateManager.markSimulated(now);
 			return;
 		}

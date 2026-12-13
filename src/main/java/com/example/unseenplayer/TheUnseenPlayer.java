@@ -24,6 +24,8 @@ import com.example.unseenplayer.event.types.VanishedAnimalEvent;
 import com.example.unseenplayer.event.types.MissingTorchEvent;
 import com.example.unseenplayer.memory.MemoryManager;
 import com.example.unseenplayer.audio.AudioDirector;
+import com.example.unseenplayer.config.ConfigManager;
+import com.example.unseenplayer.debug.SimulationDiagnostics;
 import com.example.unseenplayer.simulation.OfflineSimulator;
 import com.example.unseenplayer.state.PersistentStateManager;
 
@@ -48,6 +50,8 @@ public class TheUnseenPlayer implements ModInitializer {
 		// Persistent world state lifecycle (Phase 1), then the event engine
 		// on top of it (Phase 2). Simulation systems are added phase by
 		// phase — see THE_UNSEEN_PLAYER_DESIGN.md section 18.
+		// Config first (§12): every later initializer reads it.
+		ServerLifecycleEvents.SERVER_STARTING.register(server -> ConfigManager.load());
 		ServerLifecycleEvents.SERVER_STARTED.register(PersistentStateManager::onServerStarted);
 		// Memory loads after state (it seeds tendencies from the world id) and
 		// before the engine (which consults it). Phase 4.
@@ -60,6 +64,9 @@ public class TheUnseenPlayer implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTED.register(AudioDirector::initialize);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PersistentStateManager::onServerStopping);
 		ServerLifecycleEvents.SERVER_STOPPING.register(MemoryManager::onServerStopping);
+		// §13 diagnostics, only when debugMode=true (log-only, never a
+		// detection mechanic).
+		ServerLifecycleEvents.SERVER_STOPPING.register(SimulationDiagnostics::report);
 
 		// Phase 3 event types: small, believable traces of habitation (§5).
 		EventTypeRegistry.register(DoorEvent.TYPE);
