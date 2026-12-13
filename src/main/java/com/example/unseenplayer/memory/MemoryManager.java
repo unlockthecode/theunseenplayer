@@ -11,6 +11,7 @@ import com.example.unseenplayer.TheUnseenPlayer;
 import com.example.unseenplayer.state.PersistentStateManager;
 import com.example.unseenplayer.state.PresenceStateData;
 import com.example.unseenplayer.memory.ProjectRecord.Status;
+import com.example.unseenplayer.travel.TravelState;
 
 /**
  * Facade for the presence's memory (design doc §5-6). Owns the in-memory
@@ -174,6 +175,52 @@ public final class MemoryManager {
 		return m.projects().stream()
 				.filter(p -> p.id() == m.activeProjectId() && p.status() == Status.ACTIVE)
 				.findFirst();
+	}
+
+	/** Simulated location / journey (§7); never loads chunks. */
+	public static java.util.Optional<TravelState> travel() {
+		return memory == null ? java.util.Optional.empty() : java.util.Optional.of(memory.travel());
+	}
+
+	public static void updateTravel(TravelState travel) {
+		if (memory == null) {
+			return;
+		}
+		memory = memory.withTravel(travel);
+		persist();
+	}
+
+	/** Generic guarded mutation for cross-cutting simulators (travel etc.). */
+	public static void update(java.util.function.UnaryOperator<PresenceMemoryData> fn) {
+		if (memory == null) {
+			return;
+		}
+		memory = fn.apply(memory);
+		persist();
+	}
+
+	/**
+	 * Offline/abstract project progress: the presence works on its project
+	 * while the world is closed or while "off screen", without touching
+	 * blocks (concrete construction is a Phase 6 event).
+	 */
+	public static void abstractProjectProgress(long now, double workChance, java.util.function.DoubleSupplier rng) {
+		if (memory == null) {
+			return;
+		}
+		Optional<ProjectRecord> active = activeProject(memory);
+		if (active.isEmpty() || rng.getAsDouble() >= workChance) {
+			return;
+		}
+		ProjectRecord project = active.get();
+		int progress = project.progress() + 1;
+		if (progress >= project.goal()) {
+			Status status = ThreadLocalRandom.current().nextDouble() < ABANDON_CHANCE
+					? Status.ABANDONED : Status.COMPLETED;
+			memory = memory.withProject(project.withProgress(progress, now).withStatus(status, now), false);
+		} else {
+			memory = memory.withProject(project.withProgress(progress, now), true);
+		}
 	}
 
 	/** Abstract inventory accounting (§5 resource requirements). */

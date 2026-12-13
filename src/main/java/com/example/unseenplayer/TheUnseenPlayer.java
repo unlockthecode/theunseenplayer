@@ -15,6 +15,7 @@ import com.example.unseenplayer.event.types.DoorEvent;
 import com.example.unseenplayer.event.types.MinedSpotEvent;
 import com.example.unseenplayer.event.types.MissingTorchEvent;
 import com.example.unseenplayer.memory.MemoryManager;
+import com.example.unseenplayer.simulation.OfflineSimulator;
 import com.example.unseenplayer.state.PersistentStateManager;
 
 /**
@@ -42,6 +43,9 @@ public class TheUnseenPlayer implements ModInitializer {
 		// Memory loads after state (it seeds tendencies from the world id) and
 		// before the engine (which consults it). Phase 4.
 		ServerLifecycleEvents.SERVER_STARTED.register(MemoryManager::onServerStarted);
+		// Offline simulation consumes elapsed real time after memory loads
+		// and before the engine schedules anything (§11). Phase 5.
+		ServerLifecycleEvents.SERVER_STARTED.register(OfflineSimulator::onServerStarted);
 		ServerLifecycleEvents.SERVER_STARTED.register(EventEngine::initialize);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PersistentStateManager::onServerStopping);
 		ServerLifecycleEvents.SERVER_STOPPING.register(MemoryManager::onServerStopping);

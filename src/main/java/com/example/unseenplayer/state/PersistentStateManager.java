@@ -52,6 +52,25 @@ public final class PersistentStateManager {
 		return mgr.state.lastEventId();
 	}
 
+	/**
+	 * Elapsed real-world time since the last simulation timestamp (§11).
+	 * Negative values (system clock moved back) clamp to zero. The offline
+	 * simulator must call {@link #markSimulated(long)} once it has applied
+	 * the elapsed time.
+	 */
+	public static long consumeElapsedMillis() {
+		PersistentStateManager mgr = requireInstance();
+		long elapsed = System.currentTimeMillis() - mgr.state.lastSimulationTimestamp();
+		return Math.max(0, elapsed);
+	}
+
+	/** Commits the elapsed-time consumption and persists (§11 step 7). */
+	public static void markSimulated(long now) {
+		PersistentStateManager mgr = requireInstance();
+		mgr.state = mgr.state.withLastSimulationTimestamp(now);
+		mgr.persist();
+	}
+
 	/** Marks an event as committed and persists immediately (crash-safe). */
 	public static void commitEvent() {
 		PersistentStateManager mgr = requireInstance();
@@ -91,8 +110,10 @@ public final class PersistentStateManager {
 		}
 		PresenceStateData existing = loaded.get();
 		// Migration hook: dataVersion < CURRENT_DATA_VERSION upgrades land here.
-		state = existing.withLastSimulationTimestamp(now);
-		persist();
+		// NOTE: lastSimulationTimestamp is NOT bumped here — the offline
+		// simulator consumes the previous timestamp to compute elapsed real
+		// time (§11), then calls markSimulated().
+		state = existing;
 		return state;
 	}
 

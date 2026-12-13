@@ -13,6 +13,7 @@ import com.example.unseenplayer.TheUnseenPlayer;
 import com.example.unseenplayer.memory.LocationKind;
 import com.example.unseenplayer.memory.MemoryManager;
 import com.example.unseenplayer.state.PersistentStateManager;
+import com.example.unseenplayer.travel.TravelSimulator;
 
 /**
  * The presence's activity loop (design doc §16 scheduling).
@@ -31,10 +32,15 @@ public final class EventEngine {
 	private static final int MIN_GAP_TICKS = 20 * 60 * 10;
 	/** Maximum gap: up to ~50 minutes, so quiet periods are the norm. */
 	private static final int MAX_GAP_TICKS = 20 * 60 * 50;
+	/** Short gap used between bounded offline catch-up events (§11). */
+	private static final int OFFLINE_GAP_MIN_TICKS = 20 * 30;
+	private static final int OFFLINE_GAP_MAX_TICKS = 20 * 60 * 8;
 
 	private static boolean scheduled;
 	private static long nextAttemptTick = Long.MIN_VALUE;
 	private static EventJournal journal;
+	/** Bounded offline events still owed to the world (§11), max 2. */
+	private static int pendingOfflineEvents;
 
 	private EventEngine() {
 	}
@@ -42,7 +48,11 @@ public final class EventEngine {
 	public static void initialize(MinecraftServer server) {
 		journal = EventJournal.recoverAndOpen(server, server.registryAccess());
 		ServerLevel overworld = server.overworld();
-		nextAttemptTick = (overworld == null ? 0 : overworld.getGameTime()) + randomGap();
+		if (pendingOfflineEvents == 0) {
+			// The offline simulator may already have queued catch-up events
+			// (it runs before this initializer); keep its schedule (§11).
+			nextAttemptTick = (overworld == null ? 0 : overworld.getGameTime()) + randomGap();
+		}
 		if (!scheduled) {
 			ServerTickEvents.END_SERVER_TICK.register(EventEngine::tick);
 			scheduled = true;
@@ -54,6 +64,15 @@ public final class EventEngine {
 		return ThreadLocalRandom.current().nextLong(MIN_GAP_TICKS, MAX_GAP_TICKS);
 	}
 
+	/** Called by the offline simulator (§11): bounded catch-up events. */
+	public static void queueOfflineEvents(int count, long gameTickNow) {
+		pendingOfflineEvents = Math.min(2, Math.max(0, count));
+		if (pendingOfflineEvents > 0) {
+			nextAttemptTick = gameTickNow + ThreadLocalRandom.current()
+					.nextLong(OFFLINE_GAP_MIN_TICKS, OFFLINE_GAP_MAX_TICKS);
+		}
+	}
+
 	private static void tick(MinecraftServer server) {
 		ServerLevel overworld = server.overworld();
 		if (overworld == null || overworld.players().isEmpty()) {
@@ -63,7 +82,23 @@ public final class EventEngine {
 		if (now < nextAttemptTick) {
 			return;
 		}
-		nextAttemptTick = now + randomGap();
+		long wallNow = System.currentTimeMillis();
+		if (pendingOfflineEvents > 0) {
+			pendingOfflineEvents--;
+			nextAttemptTick = now + ThreadLocalRandom.current()
+					.nextLong(OFFLINE_GAP_MIN_TICKS, OFFLINE_GAP_MAX_TICKS);
+		} else {
+			nextAttemptTick = now + randomGap();
+			// While traveling, the presence is usually elsewhere: journeys
+			// begin and end emergently, and attempts are often skipped (§7).
+			if (TravelSimulator.isTraveling(wallNow)) {
+				if (ThreadLocalRandom.current().nextDouble() < 0.5) {
+					return; // Decided not to act right now.
+				}
+			} else if (ThreadLocalRandom.current().nextDouble() < 0.10) {
+				TravelSimulator.maybeBeginJourney(wallNow);
+			}
+		}
 
 		journal.dropIf(e -> e.state() != EventState.EXECUTING);
 		Optional<PresenceEvent> candidate = pickCandidate();

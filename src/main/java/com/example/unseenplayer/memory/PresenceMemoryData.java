@@ -12,6 +12,7 @@ import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import com.example.unseenplayer.travel.TravelState;
 
 /**
  * Everything the presence "remembers" (design doc §5-6): behavioral
@@ -29,9 +30,10 @@ public record PresenceMemoryData(
 		long activeProjectId,
 		Map<String, Integer> inventory,
 		long nextLocationId,
-		long nextProjectId) {
+		long nextProjectId,
+		TravelState travel) {
 
-	public static final int CURRENT_DATA_VERSION = 1;
+	public static final int CURRENT_DATA_VERSION = 2;
 
 	/** Cap on remembered locations — memory is finite (§6). */
 	public static final int MAX_KNOWN_LOCATIONS = 24;
@@ -46,14 +48,15 @@ public record PresenceMemoryData(
 			picked.add(all.get(random.nextInt(all.size())));
 		}
 		return new PresenceMemoryData(CURRENT_DATA_VERSION, picked,
-				new ArrayList<>(), new ArrayList<>(), 0L, new HashMap<>(), 1L, 1L);
+				new ArrayList<>(), new ArrayList<>(), 0L, new HashMap<>(), 1L, 1L,
+				TravelState.IDLE_OVERWORLD_SPAWN);
 	}
 
 	public PresenceMemoryData withTendency(Tendency tendency) {
 		Set<Tendency> updated = EnumSet.copyOf(tendencies);
 		updated.add(tendency);
 		return new PresenceMemoryData(dataVersion, updated, knownLocations, projects,
-				activeProjectId, inventory, nextLocationId, nextProjectId);
+				activeProjectId, inventory, nextLocationId, nextProjectId, travel);
 	}
 
 	public PresenceMemoryData withLocation(KnownLocation location) {
@@ -61,14 +64,14 @@ public record PresenceMemoryData(
 		updated.removeIf(existing -> existing.id() == location.id());
 		updated.add(location);
 		return new PresenceMemoryData(dataVersion, tendencies, updated, projects,
-				activeProjectId, inventory, nextLocationId, nextProjectId);
+				activeProjectId, inventory, nextLocationId, nextProjectId, travel);
 	}
 
 	public PresenceMemoryData withoutLocation(long locationId) {
 		List<KnownLocation> updated = new ArrayList<>(knownLocations);
 		updated.removeIf(existing -> existing.id() == locationId);
 		return new PresenceMemoryData(dataVersion, tendencies, updated, projects,
-				activeProjectId, inventory, nextLocationId, nextProjectId);
+				activeProjectId, inventory, nextLocationId, nextProjectId, travel);
 	}
 
 	public PresenceMemoryData withProject(ProjectRecord project, boolean active) {
@@ -76,22 +79,27 @@ public record PresenceMemoryData(
 		updated.removeIf(existing -> existing.id() == project.id());
 		updated.add(project);
 		return new PresenceMemoryData(dataVersion, tendencies, knownLocations, updated,
-				active ? project.id() : activeProjectId, inventory, nextLocationId, nextProjectId);
+				active ? project.id() : activeProjectId, inventory, nextLocationId, nextProjectId, travel);
 	}
 
 	public PresenceMemoryData withActiveProjectId(long projectId) {
 		return new PresenceMemoryData(dataVersion, tendencies, knownLocations, projects,
-				projectId, inventory, nextLocationId, nextProjectId);
+				projectId, inventory, nextLocationId, nextProjectId, travel);
 	}
 
 	public PresenceMemoryData withInventory(Map<String, Integer> newInventory) {
 		return new PresenceMemoryData(dataVersion, tendencies, knownLocations, projects,
-				activeProjectId, newInventory, nextLocationId, nextProjectId);
+				activeProjectId, newInventory, nextLocationId, nextProjectId, travel);
 	}
 
 	public PresenceMemoryData withIds(long nextLocationId, long nextProjectId) {
 		return new PresenceMemoryData(dataVersion, tendencies, knownLocations, projects,
-				activeProjectId, inventory, nextLocationId, nextProjectId);
+				activeProjectId, inventory, nextLocationId, nextProjectId, travel);
+	}
+
+	public PresenceMemoryData withTravel(TravelState newTravel) {
+		return new PresenceMemoryData(dataVersion, tendencies, knownLocations, projects,
+				activeProjectId, inventory, nextLocationId, nextProjectId, newTravel);
 	}
 
 	public CompoundTag toNbt() {
@@ -120,6 +128,7 @@ public record PresenceMemoryData(
 		tag.put("Inventory", invTag);
 		tag.putLong("NextLocationId", nextLocationId);
 		tag.putLong("NextProjectId", nextProjectId);
+		tag.put("Travel", travel.toNbt());
 		return tag;
 	}
 
@@ -148,6 +157,9 @@ public record PresenceMemoryData(
 		for (String key : invTag.keySet()) {
 			inventory.put(key, invTag.getIntOr(key, 0));
 		}
+		TravelState travel = tag.getCompoundOrEmpty("Travel").isEmpty()
+				? TravelState.IDLE_OVERWORLD_SPAWN
+				: TravelState.fromNbt(tag.getCompoundOrEmpty("Travel"));
 		return new PresenceMemoryData(
 				version,
 				tendencies,
@@ -156,6 +168,7 @@ public record PresenceMemoryData(
 				tag.getLongOr("ActiveProjectId", 0L),
 				inventory,
 				tag.getLongOr("NextLocationId", 1L),
-				tag.getLongOr("NextProjectId", 1L));
+				tag.getLongOr("NextProjectId", 1L),
+				travel);
 	}
 }
