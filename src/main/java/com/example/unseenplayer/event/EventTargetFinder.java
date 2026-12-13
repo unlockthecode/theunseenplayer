@@ -53,6 +53,19 @@ public final class EventTargetFinder {
 		return isMineable(pos, state);
 	}
 
+/**
+	 * Generic search: level-aware predicate over sampled loaded positions.
+	 * Used by Phase 6 event types (crops, snow, fires, cairns, water).
+	 */
+	public static Optional<BlockPos> findNearby(ServerLevel level, TargetPredicate predicate) {
+		return findMatching(level, (pos, state) -> predicate.test(level, pos, state));
+	}
+
+	@FunctionalInterface
+	public interface TargetPredicate {
+		boolean test(ServerLevel level, BlockPos pos, BlockState state);
+	}
+
 	private static Optional<BlockPos> findMatching(ServerLevel level, BlockPredicate predicate) {
 		ThreadLocalRandom random = ThreadLocalRandom.current();
 		// Memory bias (Phase 4, §4): the presence prefers places it "knows".

@@ -89,6 +89,10 @@ public final class TravelSimulator {
 		if (current.isTraveling(now)) {
 			return;
 		}
+		// Dimension crossings (and the return trip) take priority (§7).
+		if (DimensionTravel.maybeCross(now)) {
+			return;
+		}
 		var locations = memory.get().knownLocations();
 		// Prefer a location far from the current simulated position.
 		BlockPos best = null;

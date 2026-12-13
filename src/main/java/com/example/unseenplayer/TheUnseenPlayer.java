@@ -12,7 +12,15 @@ import com.example.unseenplayer.event.EventEngine;
 import com.example.unseenplayer.event.EventTypeRegistry;
 import com.example.unseenplayer.event.types.AlteredChestEvent;
 import com.example.unseenplayer.event.types.DoorEvent;
+import com.example.unseenplayer.event.types.BlockPropertyToggleEvent;
+import com.example.unseenplayer.event.types.ExtinguishedFireEvent;
+import com.example.unseenplayer.event.types.HarvestedCropEvent;
 import com.example.unseenplayer.event.types.MinedSpotEvent;
+import com.example.unseenplayer.event.types.MissingWaterSourceEvent;
+import com.example.unseenplayer.event.types.ShaftStubEvent;
+import com.example.unseenplayer.event.types.SmallCairnEvent;
+import com.example.unseenplayer.event.types.SnowFootprintsEvent;
+import com.example.unseenplayer.event.types.VanishedAnimalEvent;
 import com.example.unseenplayer.event.types.MissingTorchEvent;
 import com.example.unseenplayer.memory.MemoryManager;
 import com.example.unseenplayer.simulation.OfflineSimulator;
@@ -55,6 +63,15 @@ public class TheUnseenPlayer implements ModInitializer {
 		EventTypeRegistry.register(AlteredChestEvent.TYPE);
 		EventTypeRegistry.register(MissingTorchEvent.TYPE);
 		EventTypeRegistry.register(MinedSpotEvent.TYPE);
+		// Phase 6: expanded event vocabulary (§8) + traces (§5).
+		EventTypeRegistry.register(BlockPropertyToggleEvent.TYPE);
+		EventTypeRegistry.register(HarvestedCropEvent.TYPE);
+		EventTypeRegistry.register(ExtinguishedFireEvent.TYPE);
+		EventTypeRegistry.register(SnowFootprintsEvent.TYPE);
+		EventTypeRegistry.register(VanishedAnimalEvent.TYPE);
+		EventTypeRegistry.register(SmallCairnEvent.TYPE);
+		EventTypeRegistry.register(ShaftStubEvent.TYPE);
+		EventTypeRegistry.register(MissingWaterSourceEvent.TYPE);
 		LOGGER.info("[The Unseen Player] initialized");
 	}
 

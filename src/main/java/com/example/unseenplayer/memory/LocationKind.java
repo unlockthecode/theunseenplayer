@@ -6,5 +6,6 @@ public enum LocationKind {
 	CACHE,
 	MINE,
 	ROUTE,
-	WORKSTATION
+	WORKSTATION,
+	FARM
 }

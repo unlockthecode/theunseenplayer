@@ -72,11 +72,12 @@ public final class EventJournal {
 		for (PresenceEvent event : interrupted) {
 			if (event.state() == EventState.EXECUTING) {
 				try {
-					// Recovery uses the overworld; events always target the
-					// overworld in Phase 2 (dimension events arrive in Phase 6).
-					ServerLevel overworld = server.overworld();
-					if (overworld != null) {
-						rollback(overworld, event);
+					// Roll back in the dimension the event was journal-logged
+					// against (Phase 6); unknown dimensions fall back to the
+					// overworld, which matches every pre-Phase-6 journal.
+					ServerLevel target = resolveLevel(server, event.dimensionId());
+					if (target != null) {
+						rollback(target, event);
 						rolledBack++;
 					}
 				} catch (Exception e) {
@@ -90,6 +91,15 @@ public final class EventJournal {
 				interrupted.size(), rolledBack);
 		journal.persistEmpty();
 		return journal;
+	}
+
+	private static ServerLevel resolveLevel(MinecraftServer server, String dimensionId) {
+		for (ServerLevel level : server.getAllLevels()) {
+			if (level.dimension().identifier().toString().equals(dimensionId)) {
+				return level;
+			}
+		}
+		return server.overworld();
 	}
 
 	// Rollback needs package access to undoSnapshots; delegate through the

@@ -35,7 +35,7 @@ public record TravelState(
 	public TravelState arrive(long now) {
 		// Arrival lands approximately at the destination; exact coordinates
 		// are only needed when actually interacting with blocks (§7).
-		return new TravelState(destination, destinationDimension, BlockPos.ZERO, OVERWORLD, 0L, 0L);
+		return new TravelState(destination, destinationDimension, BlockPos.ZERO, destinationDimension, 0L, 0L);
 	}
 
 	public CompoundTag toNbt() {

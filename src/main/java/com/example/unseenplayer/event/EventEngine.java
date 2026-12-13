@@ -74,11 +74,15 @@ public final class EventEngine {
 	}
 
 	private static void tick(MinecraftServer server) {
+		// Events happen where the presence currently is (§7, Phase 6): the
+		// simulated dimension's level if it is loaded and observed-safe,
+		// otherwise the overworld.
 		ServerLevel overworld = server.overworld();
-		if (overworld == null || overworld.players().isEmpty()) {
+		ServerLevel active = resolveActiveLevel(server);
+		if (active == null || active.players().isEmpty()) {
 			return;
 		}
-		long now = overworld.getGameTime();
+		long now = active.getGameTime();
 		if (now < nextAttemptTick) {
 			return;
 		}
@@ -106,9 +110,20 @@ public final class EventEngine {
 			return;
 		}
 		PresenceEvent event = candidate.get();
-		if (event.run(overworld, journal)) {
-			onCommitted(event);
+		if (event.run(active, journal)) {
+			onCommitted(event, active == overworld);
 		}
+	}
+
+	private static ServerLevel resolveActiveLevel(MinecraftServer server) {
+		String dimension = TravelSimulator.state().simulatedDimension();
+		if ("minecraft:the_nether".equals(dimension)) {
+			// Only act in the nether while someone else keeps it loaded:
+			// the presence never FORCES a dimension to exist (§15).
+			ServerLevel nether = server.getLevel(net.minecraft.world.level.Level.NETHER);
+			return nether != null && !nether.players().isEmpty() ? nether : server.overworld();
+		}
+		return server.overworld();
 	}
 
 	/**
@@ -116,13 +131,29 @@ public final class EventEngine {
 	 * project progress, occasional new project — Phase 4) and the abstract
 	 * inventory is updated (§5 resource requirements).
 	 */
-	private static void onCommitted(PresenceEvent event) {
+	private static void onCommitted(PresenceEvent event, boolean inOverworld) {
 		String path = event.typeId().getPath();
 		BlockPos anchor = event.anchor();
 		if (anchor == null) {
 			return;
 		}
 		switch (path) {
+			case "harvested_crop" -> {
+				MemoryManager.onEventCommitted(anchor, LocationKind.FARM);
+				MemoryManager.inventoryAdd("food", 1);
+			}
+			case "shaft_stub" -> {
+				MemoryManager.onEventCommitted(anchor, LocationKind.MINE);
+				MemoryManager.inventoryAdd("stone", 2 + java.util.concurrent.ThreadLocalRandom.current().nextInt(3));
+			}
+			case "small_cairn" -> {
+				MemoryManager.onEventCommitted(anchor, LocationKind.WORKSTATION);
+				MemoryManager.inventoryRemove("cobblestone", 1);
+			}
+			case "vanished_animal" -> {
+				MemoryManager.onEventCommitted(anchor, LocationKind.CACHE);
+				MemoryManager.inventoryAdd("food", 2);
+			}
 			case "door" -> MemoryManager.onEventCommitted(anchor, LocationKind.SHELTER);
 			case "altered_chest" -> MemoryManager.onEventCommitted(anchor, LocationKind.CACHE);
 			case "missing_torch" -> {
@@ -133,7 +164,17 @@ public final class EventEngine {
 				MemoryManager.onEventCommitted(anchor, LocationKind.MINE);
 				MemoryManager.inventoryAdd("stone", 1 + java.util.concurrent.ThreadLocalRandom.current().nextInt(2));
 			}
-			default -> MemoryManager.onEventCommitted(anchor, LocationKind.ROUTE);
+			// Nether activity must not poison overworld memory coordinates.
+			case "block_toggle" -> {
+				if (inOverworld) {
+					MemoryManager.onEventCommitted(anchor, LocationKind.WORKSTATION);
+				}
+			}
+			default -> {
+				if (inOverworld) {
+					MemoryManager.onEventCommitted(anchor, LocationKind.ROUTE);
+				}
+			}
 		}
 	}
 

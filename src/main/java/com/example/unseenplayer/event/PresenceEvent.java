@@ -34,6 +34,7 @@ public abstract class PresenceEvent {
 	private final long eventId;
 	private final long createdTimestamp;
 	private EventState state = EventState.PROPOSED;
+	private String dimensionId = "minecraft:overworld";
 
 	/** Snapshots of every block touched by this event, for rollback. */
 	private final List<BlockSnapshot> undoSnapshots = new ArrayList<>();
@@ -85,6 +86,11 @@ public abstract class PresenceEvent {
 		}
 	}
 
+	/** Dimension this event targets; set by {@link #run} before prepare. */
+	public final String dimensionId() {
+		return dimensionId;
+	}
+
 	public final long eventId() {
 		return eventId;
 	}
@@ -105,6 +111,9 @@ public abstract class PresenceEvent {
 		if (state != EventState.PROPOSED) {
 			return false;
 		}
+		// Remember which level the event belongs to: journal recovery after
+		// a crash must roll back in the SAME dimension (Phase 6, §14).
+		dimensionId = level.dimension().identifier().toString();
 		if (!prepare(level) || !EventValidator.validate(level, this) || !validateSelf(level)) {
 			return false;
 		}
@@ -152,6 +161,7 @@ public abstract class PresenceEvent {
 		tag.putLong("Created", createdTimestamp);
 		tag.putString("Type", typeId().toString());
 		tag.putString("State", state.name());
+		tag.putString("Dimension", dimensionId);
 		ListTag snapshots = new ListTag();
 		for (BlockSnapshot snapshot : undoSnapshots) {
 			snapshots.add(snapshot.save());
@@ -163,6 +173,7 @@ public abstract class PresenceEvent {
 	/** Restores base fields from NBT (state + undo snapshots). */
 	public final void restoreBase(CompoundTag tag, HolderGetter.Provider registries) {
 		state = EventState.valueOf(tag.getStringOr("State", EventState.EXECUTING.name()));
+		dimensionId = tag.getStringOr("Dimension", "minecraft:overworld");
 		undoSnapshots.clear();
 		for (Tag snapshotTag : tag.getListOrEmpty("Undo")) {
 			undoSnapshots.add(BlockSnapshot.load((CompoundTag) snapshotTag, registries));
