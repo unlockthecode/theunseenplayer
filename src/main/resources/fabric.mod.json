@@ -1,0 +1,31 @@
+{
+	"schemaVersion": 1,
+	"id": "theunseenplayer",
+	"version": "${version}",
+	"name": "The Unseen Player",
+	"description": "A subtle psychological horror mod that simulates another player secretly surviving in your Minecraft world. Its presence is never visible; every unexplained detail leaves you questioning what happened.",
+	"authors": [
+		"unlockthecode"
+	],
+	"contact": {
+		"homepage": "https://github.com/unlockthecode/theunseenplayer",
+		"sources": "https://github.com/unlockthecode/theunseenplayer"
+	},
+	"license": "All rights reserved",
+	"icon": "assets/theunseenplayer/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.example.unseenplayer.TheUnseenPlayer"
+		],
+		"client": [
+			"com.example.unseenplayer.client.TheUnseenPlayerClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
