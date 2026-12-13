@@ -23,6 +23,7 @@ import com.example.unseenplayer.event.types.SnowFootprintsEvent;
 import com.example.unseenplayer.event.types.VanishedAnimalEvent;
 import com.example.unseenplayer.event.types.MissingTorchEvent;
 import com.example.unseenplayer.memory.MemoryManager;
+import com.example.unseenplayer.audio.AudioDirector;
 import com.example.unseenplayer.simulation.OfflineSimulator;
 import com.example.unseenplayer.state.PersistentStateManager;
 
@@ -55,6 +56,8 @@ public class TheUnseenPlayer implements ModInitializer {
 		// and before the engine schedules anything (§11). Phase 5.
 		ServerLifecycleEvents.SERVER_STARTED.register(OfflineSimulator::onServerStarted);
 		ServerLifecycleEvents.SERVER_STARTED.register(EventEngine::initialize);
+		// Audio director: positional, occluded, silent most of the time (§9).
+		ServerLifecycleEvents.SERVER_STARTED.register(AudioDirector::initialize);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PersistentStateManager::onServerStopping);
 		ServerLifecycleEvents.SERVER_STOPPING.register(MemoryManager::onServerStopping);
 
