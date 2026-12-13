@@ -44,6 +44,10 @@ public final class EventTargetFinder {
 		return findMatching(level, EventTargetFinder::isMineable);
 	}
 
+	public static Optional<BlockPos> findChest(ServerLevel level) {
+		return findMatching(level, EventTargetFinder::isChest);
+	}
+
 	/** Public re-check for use by events after target selection. */
 	public static boolean isMineablePublic(BlockPos pos, BlockState state) {
 		return isMineable(pos, state);
@@ -91,6 +95,10 @@ public final class EventTargetFinder {
 
 	private static boolean isTorch(BlockPos pos, BlockState state) {
 		return state.getBlock() instanceof BaseTorchBlock;
+	}
+
+	private static boolean isChest(BlockPos pos, BlockState state) {
+		return state.getBlock() instanceof net.minecraft.world.level.block.ChestBlock;
 	}
 
 	private static boolean isMineable(BlockPos pos, BlockState state) {
