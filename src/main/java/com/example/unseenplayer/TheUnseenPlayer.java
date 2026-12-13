@@ -8,6 +8,7 @@ import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.example.unseenplayer.event.EventEngine;
 import com.example.unseenplayer.state.PersistentStateManager;
 
 /**
@@ -28,9 +29,11 @@ public class TheUnseenPlayer implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
-		// Persistent world state lifecycle (Phase 1). Simulation systems are
-		// added phase by phase — see THE_UNSEEN_PLAYER_DESIGN.md section 18.
+		// Persistent world state lifecycle (Phase 1), then the event engine
+		// on top of it (Phase 2). Simulation systems are added phase by
+		// phase — see THE_UNSEEN_PLAYER_DESIGN.md section 18.
 		ServerLifecycleEvents.SERVER_STARTED.register(PersistentStateManager::onServerStarted);
+		ServerLifecycleEvents.SERVER_STARTED.register(EventEngine::initialize);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PersistentStateManager::onServerStopping);
 		LOGGER.info("[The Unseen Player] initialized");
 	}
