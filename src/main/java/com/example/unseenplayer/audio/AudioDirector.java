@@ -138,9 +138,11 @@ public final class AudioDirector {
 			if (sound.guard().test(level, sound.pos())) {
 				sound.action().accept(level, sound.pos());
 			} else {
-				// Approached (or otherwise interrupted): the rest dies with
-				// it — abrupt silence is part of the design (§9).
+				// Approached (or looked at): the rest dies with it —
+				// abrupt silence is part of the design (§9).
 				pending.clear();
+				com.example.unseenplayer.debug.DebugLogger.event(
+						"scene cut to silence: listener reached or saw " + sound.pos().toShortString());
 			}
 		}
 		if (now < nextSceneTick || !pending.isEmpty()) {
@@ -169,19 +171,28 @@ public final class AudioDirector {
 			return; // No plausible spot this tick — silent instead of forced.
 		}
 		int roll = rng.nextInt(10);
+		String kind;
 		if (roll < 5) {
+			kind = "footsteps";
 			scheduleFootsteps(level, now, origin);
 		} else if (roll < 7) {
+			kind = "mining";
 			scheduleMining(level, now, origin);
 		} else if (roll < 8) {
+			kind = "placement";
 			pending.add(new PendingSound(now + rng.nextInt(20, 60), origin, (lvl, pos) ->
 					PositionalSoundManager.placement(lvl, pos), AudioDirector::farEnough));
 		} else {
+			kind = "door";
 			long tick = now + rng.nextInt(20, 80);
 			pending.add(new PendingSound(tick, origin, (lvl, pos) ->
 					PositionalSoundManager.playAt(lvl, pos, SoundEvents.WOODEN_DOOR_OPEN, 0.8f,
 							0.9f + lvl.getRandom().nextFloat() * 0.15f), AudioDirector::farEnough));
 		}
+		// §13 diagnostics: scenes are loggable decisions, never player-facing.
+		com.example.unseenplayer.debug.DebugLogger.event(
+				"scene scheduled: " + kind + " at " + origin.toShortString()
+						+ (clusterRemaining > 0 ? " (cluster, " + clusterRemaining + " left)" : ""));
 	}
 
 	/**
@@ -245,9 +256,14 @@ public final class AudioDirector {
 		if (now < burst.nextTick) {
 			return true;
 		}
-		if (burst.remaining <= 0 || !farEnough(level, burst.cursor)
-				|| !level.hasChunk(burst.cursor.getX() >> 4, burst.cursor.getZ() >> 4)) {
+		if (burst.remaining <= 0 || !level.hasChunk(burst.cursor.getX() >> 4, burst.cursor.getZ() >> 4)) {
+			activeBurst = null; // Finished, or walked out of loaded ground.
+			return false;
+		}
+		if (!farEnough(level, burst.cursor)) {
 			activeBurst = null; // Abrupt silence (§9).
+			com.example.unseenplayer.debug.DebugLogger.event(
+					"footstep burst cut short by a listener (" + burst.remaining + " steps left)");
 			return false;
 		}
 		PositionalSoundManager.footstep(level, burst.cursor.below());
