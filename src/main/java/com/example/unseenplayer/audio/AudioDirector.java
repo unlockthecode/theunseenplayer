@@ -41,12 +41,11 @@ public final class AudioDirector {
 	private static final int MAX_LONG_QUIET_TICKS = 20 * 60 * 35;
 	/**
 	 * Tension curve (§16, balance pass): scenes sometimes chain into a
-	 * cluster — a follow-up scene 20-90 s after the previous one, up to
-	 * three in a row — so activity arrives in unsettling bursts rather
-	 * than a uniform, learnable sprinkle. The chain length and the chance
-	 * to start one are both randomized; nothing is predictable (§2).
+	 * cluster — a follow-up scene 20-90 s after the previous one — so
+	 * activity arrives in unsettling bursts rather than a uniform,
+	 * learnable sprinkle. Chance and chain length scale with the intensity
+	 * setting (§12) and stay randomized; nothing is predictable (§2).
 	 */
-	private static final double CLUSTER_CHANCE = 0.45;
 	private static final int MIN_CLUSTER_GAP_TICKS = 20 * 20;
 	private static final int MAX_CLUSTER_GAP_TICKS = 20 * 90;
 	/** A scene never starts closer than this to a listener. */
@@ -156,8 +155,8 @@ public final class AudioDirector {
 					* ConfigManager.get().gapFactor());
 		} else {
 			nextSceneTick = now + randomQuietGap();
-			if (rng.nextDouble() < CLUSTER_CHANCE) {
-				clusterRemaining = 1 + rng.nextInt(3);
+			if (rng.nextDouble() < ConfigManager.get().clusterChance()) {
+				clusterRemaining = 1 + rng.nextInt(ConfigManager.get().clusterMaxLength());
 			}
 		}
 		scheduleScene(level, now);

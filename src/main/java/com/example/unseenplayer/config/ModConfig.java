@@ -72,11 +72,28 @@ public final class ModConfig {
 	}
 
 	/**
-	 * Gap multiplier from intensity: 0 → 1.5x longer quiet periods,
-	 * 50 → 1.0x, 100 → 0.5x. Never below half the designed balance.
+	 * Gap multiplier from intensity (post-playtest curve): 0 → 1.6x longer
+	 * quiet periods, 50 → 1.0x, 100 → 0.35x — the top of the slider is
+	 * deliberately far more active than the designed balance, so maxing it
+	 * out is *very* noticeable. Below 25 activity is rare and sparse.
 	 */
 	public double gapFactor() {
-		return 1.5 - intensity / 100.0;
+		double t = intensity / 100.0;
+		return 1.6 - 1.25 * Math.pow(t, 1.35);
+	}
+
+	/**
+	 * Cluster chance from intensity (§16 tension curve): at the designed
+	 * balance follow-ups are uncommon; at 100 nearly every trace arrives
+	 * with followers. Used by EventEngine and AudioDirector.
+	 */
+	public double clusterChance() {
+		return 0.12 + 0.55 * (intensity / 100.0);
+	}
+
+	/** Max follow-up length of a cluster, also scaled by intensity (§16). */
+	public int clusterMaxLength() {
+		return intensity < 25 ? 1 : 2 + (intensity * 2) / 100; // 2..4
 	}
 
 	private static int getInt(Properties p, String key, int fallback) {

@@ -27,7 +27,7 @@ import com.example.unseenplayer.TheUnseenPlayer;
  */
 public final class PositionalSoundManager {
 	/** Beyond this range a wall-blocked sound is dropped entirely. */
-	private static final double OCCLUDED_CUT_RANGE_SQ = 20.0 * 20.0;
+	private static final double OCCLUDED_CUT_RANGE_SQ = 28.0 * 28.0;
 	/** Muffled factor for occluded sounds inside the cut range. */
 	private static final float OCCLUDED_VOLUME_FACTOR = 0.55f;
 	/** Normalized step-sound playback volume (the set's own volume adds on). */
@@ -38,11 +38,8 @@ public final class PositionalSoundManager {
 
 	/** Play a plain vanilla sound at a position, occlusion-checked. */
 	public static void playAt(ServerLevel level, BlockPos pos, SoundEvent event, float volume, float pitch) {
-		if (isOccludedForNearestPlayer(level, pos)) {
-			return;
-		}
-		level.playSound(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-				event, SoundSource.PLAYERS, volume, pitch);
+		playFactor(level, pos, (lvl, p, f) -> lvl.playSound(null, p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5,
+				event, SoundSource.PLAYERS, volume * f, pitch));
 	}
 
 	/**
@@ -52,14 +49,11 @@ public final class PositionalSoundManager {
 	public static void footstep(ServerLevel level, BlockPos stoodOn) {
 		BlockState state = level.getBlockState(stoodOn);
 		Optional<Holder<SoundEvent>> step = state.getSounds(level).stepSound();
-		step.ifPresent(sound -> {
-			if (isOccludedForNearestPlayer(level, stoodOn)) {
-				return;
-			}
-			float pitch = 0.9f + level.getRandom().nextFloat() * 0.2f;
-			level.playSound(null, stoodOn.getX() + 0.5, stoodOn.getY() + 1.0, stoodOn.getZ() + 0.5,
-					sound, SoundSource.PLAYERS, STEP_VOLUME, pitch);
-		});
+		step.ifPresent(sound -> playFactor(level, stoodOn, (lvl, p, f) -> {
+			float pitch = 0.9f + lvl.getRandom().nextFloat() * 0.2f;
+			lvl.playSound(null, p.getX() + 0.5, p.getY() + 1.0, p.getZ() + 0.5,
+					sound.value(), SoundSource.PLAYERS, STEP_VOLUME * f, pitch);
+		}));
 	}
 
 	/** Surface-dependent block placement sound (cairns, short builds). */
@@ -84,19 +78,35 @@ public final class PositionalSoundManager {
 	}
 
 	private static void playHolder(ServerLevel level, BlockPos pos, Holder<SoundEvent> sound, float volume, float pitch) {
-		if (isOccludedForNearestPlayer(level, pos)) {
-			return;
-		}
-		level.playSound(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-				sound, SoundSource.PLAYERS, volume, pitch);
+		playFactor(level, pos, (lvl, p, f) -> lvl.playSound(null, p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5,
+				sound.value(), SoundSource.PLAYERS, volume * f, pitch));
+	}
+
+	/**
+	 * Playback volume resolution (§9 occlusion), shared by all entry points:
+	 * empty = don't play, otherwise a multiplier (1.0 clear, muffled when
+	 * wall-blocked). Vanilla's own distance attenuation does the rest —
+	 * a clear-line-of-sight scene plays at ANY distance, which is the whole
+	 * point of distant footsteps; only wall-blocked audio is cut far away.
+	 */
+	private static void playFactor(ServerLevel level, BlockPos pos,
+			TriConsumer<ServerLevel, BlockPos, Float> play) {
+		Optional<Float> factor = playbackFactorForNearestPlayer(level, pos);
+		factor.ifPresent(f -> play.accept(level, pos, f));
+	}
+
+	@FunctionalInterface
+	private interface TriConsumer<A, B, C> {
+		void accept(A a, B b, C c);
 	}
 
 	/**
 	 * Occlusion (§9): a line-of-sight clip from the nearest listener's eyes
-	 * to the sound origin. Behind walls the sound is muffled near by and cut
-	 * entirely far away — sounds never simply punch through terrain.
+	 * to the sound origin. In the open the sound plays untouched; behind
+	 * walls it is muffled near by and cut entirely far away — sounds never
+	 * simply punch through terrain.
 	 */
-	public static boolean isOccludedForNearestPlayer(ServerLevel level, BlockPos pos) {
+	public static Optional<Float> playbackFactorForNearestPlayer(ServerLevel level, BlockPos pos) {
 		ServerPlayer listener = null;
 		double best = Double.MAX_VALUE;
 		Vec3 target = Vec3.atCenterOf(pos);
@@ -107,17 +117,23 @@ public final class PositionalSoundManager {
 				listener = player;
 			}
 		}
-		if (listener == null || best > OCCLUDED_CUT_RANGE_SQ) {
-			return true; // Too far to be part of the scene anyway.
+		if (listener == null) {
+			return Optional.empty();
 		}
 		Vec3 eye = listener.getEyePosition();
 		HitResult hit = level.clip(new ClipContext(eye, target,
 				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, listener));
 		if (hit.getType() == HitResult.Type.MISS) {
-			return false;
+			return Optional.of(1.0f); // Clear line of hearing: play as-is.
 		}
 		double blocked = hit.getLocation().distanceToSqr(target);
 		// A hit a half-block from the origin is the origin's own block.
-		return blocked > 0.25;
+		if (blocked <= 0.25) {
+			return Optional.of(1.0f);
+		}
+		if (best > OCCLUDED_CUT_RANGE_SQ) {
+			return Optional.empty(); // Wall-blocked and far: silence.
+		}
+		return Optional.of(OCCLUDED_VOLUME_FACTOR);
 	}
 }

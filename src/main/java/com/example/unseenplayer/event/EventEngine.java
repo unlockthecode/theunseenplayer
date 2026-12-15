@@ -36,11 +36,11 @@ public final class EventEngine {
 	private static final int MAX_GAP_TICKS = 20 * 60 * 25;
 	/**
 	 * Tension curve (§16, balance pass): after a committed event the
-	 * presence sometimes keeps working — a follow-up event 45-150 s later,
-	 * up to three in a row — so traces appear in unsettling bursts. Chain
-	 * length and chance are randomized; nothing is predictable (§2).
+	 * presence sometimes keeps working — a follow-up event 45-150 s later —
+	 * so traces appear in unsettling bursts. Chance and chain length scale
+	 * with the intensity setting (§12) and stay randomized; nothing is
+	 * predictable (§2).
 	 */
-	private static final double CLUSTER_CHANCE = 0.40;
 	private static final int CLUSTER_GAP_MIN_TICKS = 20 * 45;
 	private static final int CLUSTER_GAP_MAX_TICKS = 20 * 150;
 	/** Short gap used between bounded offline catch-up events (§11). */
@@ -171,8 +171,10 @@ public final class EventEngine {
 		// seconds-to-a-minute later instead of the long quiet gap. Offline
 		// catch-up (§11) keeps its own bounded schedule.
 		if (pendingOfflineEvents == 0
-				&& ThreadLocalRandom.current().nextDouble() < CLUSTER_CHANCE) {
-			clusterRemaining = 1 + ThreadLocalRandom.current().nextInt(3);
+				&& ThreadLocalRandom.current().nextDouble()
+						< ConfigManager.get().clusterChance()) {
+			clusterRemaining = 1 + ThreadLocalRandom.current()
+					.nextInt(ConfigManager.get().clusterMaxLength());
 			nextAttemptTick = gameTime + (long) (ThreadLocalRandom.current()
 					.nextLong(CLUSTER_GAP_MIN_TICKS, CLUSTER_GAP_MAX_TICKS)
 					* ConfigManager.get().gapFactor());
