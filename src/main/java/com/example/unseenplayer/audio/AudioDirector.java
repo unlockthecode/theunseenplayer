@@ -89,11 +89,20 @@ public final class AudioDirector {
 	}
 
 	private static void tick(MinecraftServer server) {
+		// Hot path (runs every server tick): the fully-idle gate below
+		// avoids the player-list touch on the vast majority of ticks.
+		// Optimization (post-Phase 9).
 		ServerLevel level = server.overworld();
-		if (level == null || level.players().isEmpty()) {
+		if (level == null) {
 			return;
 		}
 		long now = level.getGameTime();
+		if (activeBurst == null && pending.isEmpty() && now < nextSceneTick) {
+			return; // Fully idle: nothing owed, no scene due.
+		}
+		if (level.players().isEmpty()) {
+			return;
+		}
 		if (runFootstepBurst(level, now)) {
 			return; // A scene is in progress: never overlap scenes (§9).
 		}

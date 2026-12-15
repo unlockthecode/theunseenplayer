@@ -31,6 +31,27 @@ Event types: small cairns, tiny shelters, harvested crops, vanished animals, doo
 
 All world modifications go through `EventEngine` -> `EventValidator` -> `PresenceEvent.mutate()`: chunk-load checks, 64-block player-distance guarantee, snapshot/rollback on failure, bounded scope per event, and configurable category gating. Event IDs are monotonic through unclean shutdowns; the journal recovers on reload.
 
+## Version support
+
+The mod targets Minecraft `~26.4` (see `src/main/resources/fabric.mod.json`).
+No Fabric mod can run on every version from a single jar: the code is compiled
+against one version's mapped classes, so a different Minecraft version needs a
+recompile at minimum. This mod is structured to make that porting cheap:
+
+- **Zero mixins** — nothing injected into Minecraft's code, so the most common
+  source of cross-version breakage (changed method bodies/ signatures) does not apply.
+- **Stable API surface only** — Fabric API lifecycle events, standard registry
+  access, and vanilla block/state APIs. No reflection, no access wideners.
+- **Version-sensitive calls are isolated** — event types touch the world
+  exclusively through `PresenceEvent.mutate()`/`BlockSnapshot` and the vanilla
+  `BlockState` API.
+
+Porting to a newer Minecraft is therefore usually: bump the version in
+`gradle.properties`, fix any renamed API calls the compiler flags, rebuild.
+True simultaneous multi-version builds (one jar per Minecraft version) can be
+added later with the Stonecutter Gradle plugin if there is demand; it is a
+build-setup change, not a code rewrite.
+
 ## Development
 
 ```

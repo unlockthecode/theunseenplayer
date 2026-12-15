@@ -78,18 +78,22 @@ public final class EventEngine {
 	}
 
 	private static void tick(MinecraftServer server) {
+		// Hot path (runs every server tick): gate on the shared game clock
+		// first and bail before touching travel state or level resolution.
+		// Game time is global across dimensions, so this matches the
+		// active-level check below exactly. Optimization (post-Phase 9).
+		ServerLevel overworld = server.overworld();
+		if (overworld == null || overworld.getGameTime() < nextAttemptTick) {
+			return;
+		}
 		// Events happen where the presence currently is (§7, Phase 6): the
 		// simulated dimension's level if it is loaded and observed-safe,
 		// otherwise the overworld.
-		ServerLevel overworld = server.overworld();
 		ServerLevel active = resolveActiveLevel(server);
 		if (active == null || active.players().isEmpty()) {
 			return;
 		}
 		long now = active.getGameTime();
-		if (now < nextAttemptTick) {
-			return;
-		}
 		long wallNow = System.currentTimeMillis();
 		if (pendingOfflineEvents > 0) {
 			pendingOfflineEvents--;
