@@ -24,7 +24,11 @@ import com.example.unseenplayer.config.ConfigManager;
  * The soundscape runs on a tension curve: long randomized silences broken
  * occasionally by short CLUSTERS of scenes (§16 balance pass), so dread
  * builds in bursts rather than a uniform, learnable sprinkle — but nothing
- * can be predicted from rhythm (§2). Scenes spawn mostly BEHIND the listener,
+ * can be predicted from rhythm (§2). A session opens with a settling-in
+ * warm-up (§16 first-hour pass): activity arrives early — footsteps inside
+ * the opening minute, traces within two — then the curve cools into the
+ * long-silence dread of a long-established haunting. Scenes spawn mostly
+ * BEHIND the listener,
  * just outside view, and cut to silence the instant anyone walks up close
  * or turns to look at them. Scenes are player-like: walking bursts on the
  * local surface material, a short mining rhythm that cuts off mid-swing,
@@ -35,6 +39,18 @@ public final class AudioDirector {
 	/** Quiet gaps between scenes: 2.5-9 minutes — silence is common, not constant. */
 	private static final int MIN_QUIET_TICKS = 20 * 60 * 5 / 2;
 	private static final int MAX_QUIET_TICKS = 20 * 60 * 9;
+	/**
+	 * Settling-in warm-up (§16, first-hour pass): for roughly the first
+	 * 40-60 minutes of a session the soundscape runs hotter — the first
+	 * scene arrives inside the opening minute, gaps are cut to a fraction,
+	 * clusters start more often — then it cools into the long-silence
+	 * curve. Gaps stay random inside the window (§2).
+	 */
+	private static final double WARMUP_GAP_MULTIPLIER = 0.45;
+	private static final double WARMUP_CLUSTER_BONUS = 0.25;
+	/** First scene of a session: 20-60 s after load-in, before the curve. */
+	private static final int ARRIVAL_MIN_TICKS = 20 * 20;
+	private static final int ARRIVAL_MAX_TICKS = 20 * 60;
 	/** Sometimes the silence stretches far beyond expectation (§9). */
 	private static final double LONG_SILENCE_CHANCE = 0.15;
 	private static final int MIN_LONG_QUIET_TICKS = 20 * 60 * 18;
@@ -88,6 +104,9 @@ public final class AudioDirector {
 	private static FootstepBurst activeBurst;
 	/** Follow-up scenes still owed by an active tension cluster (§16). */
 	private static int clusterRemaining;
+	/** Session warm-up window (§16): when it started and how long it runs. */
+	private static long sessionStartWall;
+	private static long warmupWindowMs;
 
 	private AudioDirector() {
 	}
@@ -100,19 +119,33 @@ public final class AudioDirector {
 			return; // Simulated sounds disabled (§12): permanent silence.
 		}
 		ServerLevel overworld = server.overworld();
-		nextSceneTick = (overworld == null ? 0 : overworld.getGameTime()) + randomQuietGap();
+		sessionStartWall = System.currentTimeMillis();
+		warmupWindowMs = (40 + ThreadLocalRandom.current().nextInt(21)) * 60_000L; // 40-60 min (§16)
+		// The arrival scene is not scaled by intensity: even a modest
+		// setting deserves its first-unsettling-moment hook (§16).
+		nextSceneTick = (overworld == null ? 0 : overworld.getGameTime())
+				+ ThreadLocalRandom.current().nextLong(ARRIVAL_MIN_TICKS, ARRIVAL_MAX_TICKS);
 		ServerTickEvents.END_SERVER_TICK.register(AudioDirector::tick);
 		scheduled = true;
 		TheUnseenPlayer.LOGGER.debug("[The Unseen Player] Audio director online (§9).");
 	}
 
+	/** Settling-in warm-up (§16): true for roughly the session's first hour. */
+	private static boolean isWarmup() {
+		return System.currentTimeMillis() - sessionStartWall < warmupWindowMs;
+	}
+
 	private static long randomQuietGap() {
 		ThreadLocalRandom rng = ThreadLocalRandom.current();
 		double factor = ConfigManager.get().gapFactor();
-		if (rng.nextDouble() < LONG_SILENCE_CHANCE) {
+		// Warm-up (§16): shorter gaps, and no forced long silences yet —
+		// dread needs something to be quiet about first.
+		boolean warmup = isWarmup();
+		if (!warmup && rng.nextDouble() < LONG_SILENCE_CHANCE) {
 			return (long) (rng.nextLong(MIN_LONG_QUIET_TICKS, MAX_LONG_QUIET_TICKS) * factor);
 		}
-		return (long) (rng.nextLong(MIN_QUIET_TICKS, MAX_QUIET_TICKS) * factor);
+		long gap = (long) (rng.nextLong(MIN_QUIET_TICKS, MAX_QUIET_TICKS) * factor);
+		return warmup ? (long) (gap * WARMUP_GAP_MULTIPLIER) : gap;
 	}
 
 	private static void tick(MinecraftServer server) {
@@ -157,7 +190,11 @@ public final class AudioDirector {
 					* ConfigManager.get().gapFactor());
 		} else {
 			nextSceneTick = now + randomQuietGap();
-			if (rng.nextDouble() < ConfigManager.get().clusterChance()) {
+			// Warm-up (§16): clusters start more often while the presence
+			// is settling in — the first hour should hum with activity.
+			double chance = ConfigManager.get().clusterChance()
+					+ (isWarmup() ? WARMUP_CLUSTER_BONUS : 0.0);
+			if (rng.nextDouble() < chance) {
 				clusterRemaining = 1 + rng.nextInt(ConfigManager.get().clusterMaxLength());
 			}
 		}

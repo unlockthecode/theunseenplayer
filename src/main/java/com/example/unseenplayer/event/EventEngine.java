@@ -46,6 +46,17 @@ public final class EventEngine {
 	/** Short gap used between bounded offline catch-up events (§11). */
 	private static final int OFFLINE_GAP_MIN_TICKS = 20 * 30;
 	private static final int OFFLINE_GAP_MAX_TICKS = 20 * 60 * 8;
+	/**
+	 * Settling-in warm-up (§16, first-hour pass): for roughly the first
+	 * hour of a session the presence is busier — first traces arrive within
+	 * minutes of loading in, gaps run at a fraction of the normal band —
+	 * then the schedule cools into the long-silence curve. The window
+	 * length is randomized, and the gaps inside it stay random too (§2).
+	 */
+	private static final double WARMUP_GAP_MULTIPLIER = 0.4;
+	/** First trace of a session: 20-90 s after load-in, before the curve. */
+	private static final int ARRIVAL_MIN_TICKS = 20 * 20;
+	private static final int ARRIVAL_MAX_TICKS = 20 * 90;
 
 	private static boolean scheduled;
 	private static long nextAttemptTick = Long.MIN_VALUE;
@@ -54,6 +65,11 @@ public final class EventEngine {
 	private static int pendingOfflineEvents;
 	/** Follow-up events still owed by an active tension cluster (§16). */
 	private static int clusterRemaining;
+	/** Session warm-up window (§16): when it started and how long it runs. */
+	private static long sessionStartWall;
+	private static long warmupWindowMs;
+	/** Last committed type, so warm-up sessions don't repeat one trace. */
+	private static String lastCommittedType;
 
 	private EventEngine() {
 	}
@@ -61,10 +77,15 @@ public final class EventEngine {
 	public static void initialize(MinecraftServer server) {
 		journal = EventJournal.recoverAndOpen(server, server.registryAccess());
 		ServerLevel overworld = server.overworld();
+		ThreadLocalRandom rng = ThreadLocalRandom.current();
+		sessionStartWall = System.currentTimeMillis();
+		warmupWindowMs = (40 + rng.nextInt(21)) * 60_000L; // 40-60 min (§16)
 		if (pendingOfflineEvents == 0) {
 			// The offline simulator may already have queued catch-up events
-			// (it runs before this initializer); keep its schedule (§11).
-			nextAttemptTick = (overworld == null ? 0 : overworld.getGameTime()) + randomGap();
+			// (it runs before this initializer); otherwise the presence
+			// "notices you moved in": the first trace lands 20-90 s in.
+			nextAttemptTick = (overworld == null ? 0 : overworld.getGameTime())
+					+ rng.nextLong(ARRIVAL_MIN_TICKS, ARRIVAL_MAX_TICKS);
 		}
 		if (!scheduled) {
 			ServerTickEvents.END_SERVER_TICK.register(EventEngine::tick);
@@ -120,10 +141,15 @@ public final class EventEngine {
 					.nextLong(CLUSTER_GAP_MIN_TICKS, CLUSTER_GAP_MAX_TICKS)
 					* ConfigManager.get().gapFactor());
 		} else {
-			nextAttemptTick = now + randomGap();
+			// Settling-in warm-up (§16): early in a session the gaps run at a
+			// fraction of the normal band; afterwards the curve cools (§2, §9).
+			nextAttemptTick = now + (long) (randomGap() * (isWarmup() ? WARMUP_GAP_MULTIPLIER : 1.0));
 			// While traveling, the presence is usually elsewhere: journeys
 			// begin and end emergently, and attempts are often skipped (§7).
-			if (TravelSimulator.isTraveling(wallNow)) {
+			// During warm-up it stays home, settling in (§16).
+			if (isWarmup()) {
+				// No travel skips while the presence is settling in.
+			} else if (TravelSimulator.isTraveling(wallNow)) {
 				if (ThreadLocalRandom.current().nextDouble() < 0.5) {
 					return; // Decided not to act right now.
 				}
@@ -166,6 +192,7 @@ public final class EventEngine {
 	 * inventory is updated (§5 resource requirements).
 	 */
 	private static void onCommitted(PresenceEvent event, boolean inOverworld, long gameTime) {
+		lastCommittedType = event.typeId().getPath();
 		// Tension cluster (§16, balance pass): a committed trace sometimes
 		// means the presence is mid-task — schedule 1-3 follow-up attempts
 		// seconds-to-a-minute later instead of the long quiet gap. Offline
@@ -225,6 +252,11 @@ public final class EventEngine {
 		}
 	}
 
+	/** Settling-in warm-up (§16): true for roughly the session's first hour. */
+	private static boolean isWarmup() {
+		return System.currentTimeMillis() - sessionStartWall < warmupWindowMs;
+	}
+
 	private static Optional<PresenceEvent> pickCandidate() {
 		var types = EventTypeRegistry.all();
 		if (types.isEmpty()) {
@@ -233,6 +265,12 @@ public final class EventEngine {
 		EventType<?> type = null;
 		for (int i = 0; i < types.size(); i++) {
 			EventType<?> pick = types.get(ThreadLocalRandom.current().nextInt(types.size()));
+			if (pick.id().getPath().equals(lastCommittedType) && isWarmup()) {
+				// First-hour variety (§16): avoid the same trace twice in a
+				// row while the presence is settling in — re-roll once (§2,
+				// still random which type comes next).
+				pick = types.get(ThreadLocalRandom.current().nextInt(types.size()));
+			}
 			if (categoryEnabled(pick.id().getPath())) {
 				type = pick;
 				break;
