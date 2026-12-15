@@ -12,6 +12,11 @@ Event types: small cairns, tiny shelters, harvested crops, vanished animals, doo
 
 ## Configuration
 
+In-game: press `\` (backslash — rebindable under Options → Controls), or use the
+Configure button for the mod in the Mod Menu. The config screen groups the
+settings into three tabs (Events / World & Time / Audio & Debug); `Done` writes
+the file, `Escape` cancels.
+
 `config/theunseenplayer.properties` (created with defaults on first launch):
 
 - `intensity` - 0-100, scales quiet gaps between events and sounds (0.5x-1.5x), never rhythmic

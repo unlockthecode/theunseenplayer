@@ -20,6 +20,9 @@
 		],
 		"client": [
 			"com.example.unseenplayer.client.TheUnseenPlayerClient"
+		],
+		"modmenu": [
+			"com.example.unseenplayer.client.ModMenuApiImpl"
 		]
 	},
 	"depends": {

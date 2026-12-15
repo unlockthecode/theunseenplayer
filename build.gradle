@@ -3,9 +3,8 @@ plugins {
 }
 
 repositories {
-	// Add repositories to retrieve artifacts from in here.
-	// You should only use this when depending on other mods because
-	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
+	// ModMenu API (compile-only, for the in-game config screen entry point).
+	maven { url = "https://maven.terraformersmc.com/releases/" }
 }
 
 loom {
@@ -25,6 +24,14 @@ dependencies {
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// ModMenu API, compile-only: the config screen registers through the
+	// optional "modmenu" entrypoint. ModMenu itself is not a required
+	// dependency — the game works identically without it.
+	compileOnly "com.terraformersmc:modmenu:22.0.0-rc.1"
+	// Dev-runtime only: lets runClient show the Mods-screen "Configure"
+	// button for verification. The shipped jar never depends on ModMenu.
+	clientRuntimeOnly "com.terraformersmc:modmenu:22.0.0-rc.1"
 }
 
 processResources {
