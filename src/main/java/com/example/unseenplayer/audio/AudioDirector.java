@@ -112,12 +112,21 @@ public final class AudioDirector {
 	}
 
 	public static void initialize(MinecraftServer server) {
-		if (scheduled) {
-			return;
-		}
 		if (!ConfigManager.get().audio) {
 			return; // Simulated sounds disabled (§12): permanent silence.
 		}
+		if (!scheduled) {
+			// The tick handler registers once per game launch; everything
+			// else re-arms per server start below.
+			ServerTickEvents.END_SERVER_TICK.register(AudioDirector::tick);
+			scheduled = true;
+		}
+		// Re-arm for THIS world: game time resets in a fresh world, so a
+		// schedule left over from a previous world would silently never
+		// come due. Also drop any half-played scenes from the old world.
+		pending.clear();
+		activeBurst = null;
+		clusterRemaining = 0;
 		ServerLevel overworld = server.overworld();
 		sessionStartWall = System.currentTimeMillis();
 		warmupWindowMs = (40 + ThreadLocalRandom.current().nextInt(21)) * 60_000L; // 40-60 min (§16)
@@ -125,8 +134,8 @@ public final class AudioDirector {
 		// setting deserves its first-unsettling-moment hook (§16).
 		nextSceneTick = (overworld == null ? 0 : overworld.getGameTime())
 				+ ThreadLocalRandom.current().nextLong(ARRIVAL_MIN_TICKS, ARRIVAL_MAX_TICKS);
-		ServerTickEvents.END_SERVER_TICK.register(AudioDirector::tick);
-		scheduled = true;
+		com.example.unseenplayer.debug.DebugLogger.event("audio director armed; first scene in "
+				+ (nextSceneTick - (overworld == null ? 0 : overworld.getGameTime())) / 20 + "s");
 		TheUnseenPlayer.LOGGER.debug("[The Unseen Player] Audio director online (§9).");
 	}
 

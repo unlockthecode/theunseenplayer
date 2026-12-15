@@ -80,6 +80,10 @@ public final class EventEngine {
 		ThreadLocalRandom rng = ThreadLocalRandom.current();
 		sessionStartWall = System.currentTimeMillis();
 		warmupWindowMs = (40 + rng.nextInt(21)) * 60_000L; // 40-60 min (§16)
+		// Reset per-world state: cluster chains and the last-type memory
+		// belong to the previous world's session, never this one.
+		clusterRemaining = 0;
+		lastCommittedType = null;
 		if (pendingOfflineEvents == 0) {
 			// The offline simulator may already have queued catch-up events
 			// (it runs before this initializer); otherwise the presence
