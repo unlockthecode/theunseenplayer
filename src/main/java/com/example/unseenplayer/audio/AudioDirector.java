@@ -21,26 +21,52 @@ import com.example.unseenplayer.config.ConfigManager;
 /**
  * The presence's audible life (§9, §16).
  *
- * Long silences are the norm: the next "sound scene" is scheduled after a
- * randomized delay of minutes, occasionally much longer, so nothing can be
- * learned from rhythm (§2). Scenes are player-like: walking bursts on the
+ * The soundscape runs on a tension curve: long randomized silences broken
+ * occasionally by short CLUSTERS of scenes (§16 balance pass), so dread
+ * builds in bursts rather than a uniform, learnable sprinkle — but nothing
+ * can be predicted from rhythm (§2). Scenes spawn mostly BEHIND the listener,
+ * just outside view, and cut to silence the instant anyone walks up close
+ * or turns to look at them. Scenes are player-like: walking bursts on the
  * local surface material, a short mining rhythm that cuts off mid-swing,
  * a single door sound, an isolated block placement. Everything is vanilla
  * audio at a world position — the presence is never rendered (§2).
  */
 public final class AudioDirector {
-	/** Quiet gaps between scenes: 4-18 minutes, so silence dominates. */
-	private static final int MIN_QUIET_TICKS = 20 * 60 * 4;
-	private static final int MAX_QUIET_TICKS = 20 * 60 * 18;
+	/** Quiet gaps between scenes: 2.5-9 minutes — silence is common, not constant. */
+	private static final int MIN_QUIET_TICKS = 20 * 60 * 5 / 2;
+	private static final int MAX_QUIET_TICKS = 20 * 60 * 9;
 	/** Sometimes the silence stretches far beyond expectation (§9). */
 	private static final double LONG_SILENCE_CHANCE = 0.15;
-	private static final int MIN_LONG_QUIET_TICKS = 20 * 60 * 25;
-	private static final int MAX_LONG_QUIET_TICKS = 20 * 60 * 45;
+	private static final int MIN_LONG_QUIET_TICKS = 20 * 60 * 18;
+	private static final int MAX_LONG_QUIET_TICKS = 20 * 60 * 35;
+	/**
+	 * Tension curve (§16, balance pass): scenes sometimes chain into a
+	 * cluster — a follow-up scene 20-90 s after the previous one, up to
+	 * three in a row — so activity arrives in unsettling bursts rather
+	 * than a uniform, learnable sprinkle. The chain length and the chance
+	 * to start one are both randomized; nothing is predictable (§2).
+	 */
+	private static final double CLUSTER_CHANCE = 0.45;
+	private static final int MIN_CLUSTER_GAP_TICKS = 20 * 20;
+	private static final int MAX_CLUSTER_GAP_TICKS = 20 * 90;
 	/** A scene never starts closer than this to a listener. */
-	private static final int MIN_DISTANCE = 12;
-	private static final int MAX_DISTANCE = 30;
+	private static final int MIN_DISTANCE = 9;
+	private static final int MAX_DISTANCE = 22;
 	/** A scene dies the moment someone gets this close (§9 "abrupt silence"). */
-	private static final double APPROACH_ABORT_SQ = 8.0 * 8.0;
+	private static final double APPROACH_ABORT_SQ = 7.5 * 7.5;
+	/**
+	 * A scene also dies the moment someone LOOKS at it (§2 "never visible",
+	 * §9 "abrupt silence"): if a listener's gaze crosses the origin within
+	 * this angle (and line of sight is clear), the scene cuts off.
+	 */
+	private static final double SEEN_DOT_THRESHOLD = Math.cos(Math.toRadians(30));
+	private static final double SEEN_MAX_DISTANCE_SQ = 28.0 * 28.0;
+	/**
+	 * How often scenes spawn behind the listener instead of in a random
+	 * direction: dread lives just outside your view (§9).
+	 */
+	private static final double BEHIND_BIAS_CHANCE = 0.65;
+	private static final double BEHIND_HALF_ARC_RADIANS = Math.toRadians(55);
 
 	/** One scheduled one-shot sound (door, placement, mining hit). */
 	private record PendingSound(long tick, BlockPos pos,
@@ -61,6 +87,8 @@ public final class AudioDirector {
 	private static long nextSceneTick = Long.MIN_VALUE;
 	private static final Deque<PendingSound> pending = new ArrayDeque<>();
 	private static FootstepBurst activeBurst;
+	/** Follow-up scenes still owed by an active tension cluster (§16). */
+	private static int clusterRemaining;
 
 	private AudioDirector() {
 	}
@@ -119,7 +147,19 @@ public final class AudioDirector {
 		if (now < nextSceneTick || !pending.isEmpty()) {
 			return;
 		}
-		nextSceneTick = now + randomQuietGap();
+		ThreadLocalRandom rng = ThreadLocalRandom.current();
+		if (clusterRemaining > 0) {
+			// Tension cluster (§16): the next scene is close on the heels
+			// of this one. The gap stays random, so no rhythm emerges (§2).
+			clusterRemaining--;
+			nextSceneTick = now + (long) (rng.nextLong(MIN_CLUSTER_GAP_TICKS, MAX_CLUSTER_GAP_TICKS)
+					* ConfigManager.get().gapFactor());
+		} else {
+			nextSceneTick = now + randomQuietGap();
+			if (rng.nextDouble() < CLUSTER_CHANCE) {
+				clusterRemaining = 1 + rng.nextInt(3);
+			}
+		}
 		scheduleScene(level, now);
 	}
 
@@ -145,7 +185,11 @@ public final class AudioDirector {
 		}
 	}
 
-	/** A loaded, solid-surface position at a believable distance (§9). */
+	/**
+	 * A loaded, solid-surface position at a believable distance (§9).
+	 * Usually just BEHIND the listener — the direction you cannot check
+	 * without turning around — because dread lives outside your view (§9).
+	 */
 	private static BlockPos pickOrigin(ServerLevel level) {
 		ThreadLocalRandom rng = ThreadLocalRandom.current();
 		var players = level.players();
@@ -153,7 +197,18 @@ public final class AudioDirector {
 			return null;
 		}
 		var listener = players.get(rng.nextInt(players.size()));
-		double angle = rng.nextDouble() * Math.PI * 2;
+		double angle;
+		if (rng.nextDouble() < BEHIND_BIAS_CHANCE) {
+			// Listener look vector in the XZ plane is (-sin(yaw), cos(yaw));
+			// the behind direction (cos a, sin a) therefore has
+			// a = atan2(-cos(yaw), sin(yaw)). Wobble within an arc so the
+			// exact bearing is never learnable (§2).
+			double yaw = Math.toRadians(listener.getYRot());
+			double behind = Math.atan2(-Math.cos(yaw), Math.sin(yaw));
+			angle = behind + (rng.nextDouble() - 0.5) * 2 * BEHIND_HALF_ARC_RADIANS;
+		} else {
+			angle = rng.nextDouble() * Math.PI * 2;
+		}
 		double distance = MIN_DISTANCE + rng.nextInt(MAX_DISTANCE - MIN_DISTANCE + 1);
 		int x = (int) Math.round(listener.getX() + Math.cos(angle) * distance);
 		int z = (int) Math.round(listener.getZ() + Math.sin(angle) * distance);
@@ -229,12 +284,46 @@ public final class AudioDirector {
 		}
 	}
 
+	/**
+	 * Scene guard (§9 "abrupt silence", §2 "never visible"): the scene dies
+	 * if anyone walks up close OR turns and looks straight at the origin
+	 * (within the gaze cone, unobstructed line of sight). Turning around
+	 * and finding silence is the mod's signature scare; the player never
+	 * catches anything, because there is nothing there to catch.
+	 */
 	private static boolean farEnough(ServerLevel level, BlockPos pos) {
 		for (var player : level.players()) {
 			if (player.distanceToSqr(pos.getX(), pos.getY(), pos.getZ()) < APPROACH_ABORT_SQ) {
 				return false;
 			}
+			if (isLookingAt(level, player, pos)) {
+				return false;
+			}
 		}
 		return true;
+	}
+
+	/** True when {@code player} is gazing at {@code pos} with clear line of sight. */
+	private static boolean isLookingAt(ServerLevel level, net.minecraft.server.level.ServerPlayer player,
+			BlockPos pos) {
+		net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
+		double dx = pos.getX() + 0.5 - eye.x;
+		double dy = pos.getY() + 0.5 - eye.y;
+		double dz = pos.getZ() + 0.5 - eye.z;
+		double distSq = dx * dx + dy * dy + dz * dz;
+		if (distSq > SEEN_MAX_DISTANCE_SQ || distSq < 1.0e-4) {
+			return distSq <= 1.0e-4; // Overlapping the spot counts as seen.
+		}
+		double dist = Math.sqrt(distSq);
+		net.minecraft.world.phys.Vec3 look = player.getViewVector(1.0F);
+		double dot = (dx * look.x + dy * look.y + dz * look.z) / dist;
+		if (dot < SEEN_DOT_THRESHOLD) {
+			return false; // Outside the gaze cone.
+		}
+		var hit = level.clip(new net.minecraft.world.level.ClipContext(
+				eye, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5),
+				net.minecraft.world.level.ClipContext.Block.COLLIDER,
+				net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+		return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS;
 	}
 }

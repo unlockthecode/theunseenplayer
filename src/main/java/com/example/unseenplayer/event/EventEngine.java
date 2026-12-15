@@ -29,11 +29,20 @@ import com.example.unseenplayer.travel.TravelSimulator;
  */
 public final class EventEngine {
 	/**
-	 * Minimum gap between event attempts: 10 minutes of game time.
+	 * Minimum gap between event attempts: 5 minutes of game time.
 	 */
-	private static final int MIN_GAP_TICKS = 20 * 60 * 10;
-	/** Maximum gap: up to ~50 minutes, so quiet periods are the norm. */
-	private static final int MAX_GAP_TICKS = 20 * 60 * 50;
+	private static final int MIN_GAP_TICKS = 20 * 60 * 5;
+	/** Maximum gap: up to ~25 minutes, so quiet watches are common. */
+	private static final int MAX_GAP_TICKS = 20 * 60 * 25;
+	/**
+	 * Tension curve (§16, balance pass): after a committed event the
+	 * presence sometimes keeps working — a follow-up event 45-150 s later,
+	 * up to three in a row — so traces appear in unsettling bursts. Chain
+	 * length and chance are randomized; nothing is predictable (§2).
+	 */
+	private static final double CLUSTER_CHANCE = 0.40;
+	private static final int CLUSTER_GAP_MIN_TICKS = 20 * 45;
+	private static final int CLUSTER_GAP_MAX_TICKS = 20 * 150;
 	/** Short gap used between bounded offline catch-up events (§11). */
 	private static final int OFFLINE_GAP_MIN_TICKS = 20 * 30;
 	private static final int OFFLINE_GAP_MAX_TICKS = 20 * 60 * 8;
@@ -43,6 +52,8 @@ public final class EventEngine {
 	private static EventJournal journal;
 	/** Bounded offline events still owed to the world (§11), max 2. */
 	private static int pendingOfflineEvents;
+	/** Follow-up events still owed by an active tension cluster (§16). */
+	private static int clusterRemaining;
 
 	private EventEngine() {
 	}
@@ -99,6 +110,15 @@ public final class EventEngine {
 			pendingOfflineEvents--;
 			nextAttemptTick = now + ThreadLocalRandom.current()
 					.nextLong(OFFLINE_GAP_MIN_TICKS, OFFLINE_GAP_MAX_TICKS);
+		} else if (clusterRemaining > 0) {
+			// Tension cluster (§16): the next trace is close on the heels
+			// of the last one. The gap stays random (§2), and travel logic
+			// does not interrupt a cluster — the presence is finishing a
+			// thought where it already is.
+			clusterRemaining--;
+			nextAttemptTick = now + (long) (ThreadLocalRandom.current()
+					.nextLong(CLUSTER_GAP_MIN_TICKS, CLUSTER_GAP_MAX_TICKS)
+					* ConfigManager.get().gapFactor());
 		} else {
 			nextAttemptTick = now + randomGap();
 			// While traveling, the presence is usually elsewhere: journeys
@@ -122,7 +142,7 @@ public final class EventEngine {
 		if (event.run(active, journal)) {
 			DebugLogger.committed(event.typeId().getPath(), event.eventId(),
 					event.anchor(), active.dimension().identifier().toString());
-			onCommitted(event, active == overworld);
+			onCommitted(event, active == overworld, now);
 		} else {
 			DebugLogger.skipped(event.typeId().getPath(), event.eventId(),
 					"validation or execution failed");
@@ -145,7 +165,18 @@ public final class EventEngine {
 	 * project progress, occasional new project — Phase 4) and the abstract
 	 * inventory is updated (§5 resource requirements).
 	 */
-	private static void onCommitted(PresenceEvent event, boolean inOverworld) {
+	private static void onCommitted(PresenceEvent event, boolean inOverworld, long gameTime) {
+		// Tension cluster (§16, balance pass): a committed trace sometimes
+		// means the presence is mid-task — schedule 1-3 follow-up attempts
+		// seconds-to-a-minute later instead of the long quiet gap. Offline
+		// catch-up (§11) keeps its own bounded schedule.
+		if (pendingOfflineEvents == 0
+				&& ThreadLocalRandom.current().nextDouble() < CLUSTER_CHANCE) {
+			clusterRemaining = 1 + ThreadLocalRandom.current().nextInt(3);
+			nextAttemptTick = gameTime + (long) (ThreadLocalRandom.current()
+					.nextLong(CLUSTER_GAP_MIN_TICKS, CLUSTER_GAP_MAX_TICKS)
+					* ConfigManager.get().gapFactor());
+		}
 		String path = event.typeId().getPath();
 		BlockPos anchor = event.anchor();
 		if (anchor == null) {

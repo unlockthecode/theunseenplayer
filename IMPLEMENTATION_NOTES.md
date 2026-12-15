@@ -30,6 +30,29 @@ Status of the 10-phase roadmap from `THE_UNSEEN_PLAYER_DESIGN.md`, all on `main`
   Caught by the Phase 9 disposable-world boot test - every fresh world
   previously crashed at `SERVER_STARTING`.
 
+## Balance pass: tension curve (post-Phase 9)
+
+Playtesting showed uniform long gaps read as "nothing happens", not as dread.
+The scheduler now runs a randomized tension curve instead of a flat sprinkle —
+all §2 rules (never visible, never predictable, silence necessary) still hold:
+
+- **Clusters**: after a committed world event (40% chance, chain length 1-3)
+  or sound scene (45%), the next one follows 20-150 s later instead of the
+  long quiet gap. Quiet watches (minutes) remain the norm; activity arrives
+  in unsettling bursts. Never a timer guaranteeing activity.
+- **Behind-bias**: ~65% of sound scenes spawn in an arc BEHIND a listener,
+  just outside view; the bearing wobbles randomly.
+- **Look-abort**: a scene cuts to silence the instant a player walks close
+  (existing, 7.5 blocks) OR turns and looks straight at its origin (30° gaze
+  cone, clear line of sight, within 28 blocks) — you never catch anything,
+  because there is nothing there to catch.
+- **Closer scenes**: origins at 9-22 blocks (was 12-30); still vanilla audio
+  at a world position, nothing rendered.
+- **Baseline gaps tightened**: events 5-25 min (was 10-50), scenes 2.5-9 min
+  (was 4-18). The intensity slider still scales every gap via `gapFactor()`
+  (0 = 1.5x quieter, 100 = 0.5x more active), so the slider now visibly
+  controls dread.
+
 ## Safety audit (Phase 9)
 
 - No mixins, no fake players, no redstone/machinery touchpoints, no player-inventory access anywhere in the codebase (verified by grep audit).
