@@ -27,6 +27,20 @@ public final class EventTargetFinder {
 	private static final int MAX_SAMPLES = 220;
 	/** Vertical search band around each sampled player-relative column. */
 	private static final int Y_SAMPLES = 12;
+	/**
+	 * Ring band (§2): every sample starts at least the validator's
+	 * personal-area distance from the search center, so candidates land
+	 * inside the legal band instead of being rejected in bulk.
+	 */
+	private static final int MIN_RING_DISTANCE = 66;
+	private static final int MAX_RING_DISTANCE = 110;
+	/**
+	 * Home bias (§7): when the player is far from their respawn point,
+	 * half of the searches center there instead — usually the first base.
+	 * Traces that wait for you at home are the signature scare.
+	 */
+	private static final double HOME_BIAS_CHANCE = 0.5;
+	private static final double HOME_FAR_SQ = 80.0 * 80.0;
 
 	private EventTargetFinder() {
 	}
@@ -76,17 +90,25 @@ public final class EventTargetFinder {
 			if (!locations.isEmpty()) {
 				var memoryCenter = locations.get(random.nextInt(locations.size())).pos();
 				for (int i = 0; i < MAX_SAMPLES; i++) {
-					BlockPos candidate = sampleNear(level, memoryCenter, random);
+					BlockPos candidate = sampleRing(level, memoryCenter, random);
 					if (candidate != null && predicate.test(candidate, level.getBlockState(candidate))) {
 						return Optional.of(candidate);
 					}
 				}
 			}
 		}
+		BlockPos home = level.getRespawnData().pos();
 		for (ServerPlayer player : level.players()) {
 			BlockPos center = player.blockPosition();
+			// Home bias (§7): while the player is away from their respawn
+			// point, the presence works around THAT — traces wait for them
+			// at home. The validator still keeps every event 64+ blocks
+			// from wherever the player actually stands (§2).
+			if (home.distSqr(center) > HOME_FAR_SQ && random.nextDouble() < HOME_BIAS_CHANCE) {
+				center = home;
+			}
 			for (int i = 0; i < MAX_SAMPLES; i++) {
-				BlockPos candidate = sampleNear(level, center, random);
+				BlockPos candidate = sampleRing(level, center, random);
 				if (candidate != null && predicate.test(candidate, level.getBlockState(candidate))) {
 					return Optional.of(candidate);
 				}
@@ -95,18 +117,18 @@ public final class EventTargetFinder {
 		return Optional.empty();
 	}
 
-	private static BlockPos sampleNear(ServerLevel level, BlockPos center, ThreadLocalRandom random) {
-		// Ring band around the player: loaded, but well outside the
-		// visibility radius the validator enforces.
-		int dx = random.nextInt(-7, 8);
-		int dz = random.nextInt(-7, 8);
-		int cx = (center.getX() >> 4) + dx;
-		int cz = (center.getZ() >> 4) + dz;
-		if (dx == 0 && dz == 0 || !level.getChunkSource().hasChunk(cx, cz)) {
+	private static BlockPos sampleRing(ServerLevel level, BlockPos center, ThreadLocalRandom random) {
+		// Ring band (§2): draw a radius inside the legal band first, so
+		// samples are never rejected for being too close. The old chunk-
+		// cube sampler wasted most of its picks inside the personal area,
+		// which starved the validator of usable targets.
+		double angle = random.nextDouble() * Math.PI * 2;
+		int dist = MIN_RING_DISTANCE + random.nextInt(MAX_RING_DISTANCE - MIN_RING_DISTANCE + 1);
+		int x = center.getX() + (int) Math.round(Math.cos(angle) * dist);
+		int z = center.getZ() + (int) Math.round(Math.sin(angle) * dist);
+		if (!level.getChunkSource().hasChunk(x >> 4, z >> 4)) {
 			return null;
 		}
-		int x = random.nextInt(cx << 4, (cx << 4) + 16);
-		int z = random.nextInt(cz << 4, (cz << 4) + 16);
 		for (int j = 0; j < Y_SAMPLES; j++) {
 			int y = center.getY() + random.nextInt(-20, 21);
 			BlockPos pos = new BlockPos(x, y, z);

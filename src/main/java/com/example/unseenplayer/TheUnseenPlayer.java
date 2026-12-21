@@ -1,6 +1,7 @@
 package com.example.unseenplayer;
 
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 
 import net.minecraft.resources.Identifier;
@@ -67,6 +68,10 @@ public class TheUnseenPlayer implements ModInitializer {
 		// §13 diagnostics, only when debugMode=true (log-only, never a
 		// detection mechanic).
 		ServerLifecycleEvents.SERVER_STOPPING.register(SimulationDiagnostics::report);
+		// §13 debug/trigger commands (op-only, always explicit): /unseen
+		// status | scene | event | sequence | silence | intensity | debug.
+		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+				com.example.unseenplayer.debug.DebugCommands.register(dispatcher));
 
 		// Phase 3 event types: small, believable traces of habitation (§5).
 		EventTypeRegistry.register(DoorEvent.TYPE);

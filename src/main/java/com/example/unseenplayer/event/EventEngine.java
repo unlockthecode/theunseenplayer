@@ -300,4 +300,64 @@ public final class EventEngine {
 			default -> cfg.ordinaryEvents;
 		};
 	}
+
+	// -- §13 debug tooling (operator commands; never runs on its own) ------
+
+	/**
+	 * Forces one event right now, for playtests and demos (§13): a random
+	 * trace when {@code typePath} is null, otherwise the named type. The
+	 * full validation pipeline still runs — a forced event that has no
+	 * legal target simply fails, which is itself diagnostic.
+	 */
+	public static boolean triggerEvent(ServerLevel level, String typePath) {
+		if (journal == null) {
+			return false; // Engine not initialized (no world running).
+		}
+		EventType<?> type = null;
+		if (typePath == null) {
+			var types = EventTypeRegistry.all();
+			if (!types.isEmpty()) {
+				type = types.get(ThreadLocalRandom.current().nextInt(types.size()));
+			}
+		} else {
+			type = EventTypeRegistry.byId(TheUnseenPlayer.id(typePath)).orElse(null);
+		}
+		if (type == null) {
+			return false;
+		}
+		PresenceEvent event = type.create(PersistentStateManager.allocateEventId(), System.currentTimeMillis());
+		DebugLogger.proposed(event.typeId().getPath(), event.eventId());
+		if (event.run(level, journal)) {
+			DebugLogger.committed(event.typeId().getPath(), event.eventId(),
+					event.anchor(), level.dimension().identifier().toString());
+			onCommitted(event, level.dimension() == net.minecraft.world.level.Level.OVERWORLD,
+					level.getGameTime());
+			// Follow the forced trace with the normal cluster delay, so the
+			// natural scheduler does not fire on top of the script (§16).
+			nextAttemptTick = level.getGameTime() + (long) (ThreadLocalRandom.current()
+					.nextLong(CLUSTER_GAP_MIN_TICKS, CLUSTER_GAP_MAX_TICKS) * ConfigManager.get().gapFactor());
+			return true;
+		}
+		DebugLogger.skipped(event.typeId().getPath(), event.eventId(),
+				"validation or execution failed");
+		return false;
+	}
+
+	/** §13: clear cluster chains and reset to a normal quiet gap. */
+	public static void silence(ServerLevel level) {
+		clusterRemaining = 0;
+		pendingOfflineEvents = 0;
+		nextAttemptTick = level.getGameTime() + randomGap();
+		DebugLogger.event("debug silence: event schedule reset");
+	}
+
+	/** §13: one-line scheduler snapshot for /unseen status. */
+	public static String statusLine(ServerLevel level) {
+		long now = level.getGameTime();
+		long in = nextAttemptTick == Long.MIN_VALUE ? -1 : Math.max(0, nextAttemptTick - now) / 20;
+		long warmupLeft = Math.max(0, warmupWindowMs - (System.currentTimeMillis() - sessionStartWall)) / 60_000;
+		return "next event in " + in + "s, cluster follow-ups " + clusterRemaining
+				+ ", last type " + (lastCommittedType == null ? "none" : lastCommittedType)
+				+ ", warm-up " + (isWarmup() ? warmupLeft + " min left" : "over");
+	}
 }
