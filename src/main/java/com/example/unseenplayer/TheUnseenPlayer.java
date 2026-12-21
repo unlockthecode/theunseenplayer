@@ -25,6 +25,7 @@ import com.example.unseenplayer.event.types.VanishedAnimalEvent;
 import com.example.unseenplayer.event.types.MissingTorchEvent;
 import com.example.unseenplayer.memory.MemoryManager;
 import com.example.unseenplayer.audio.AudioDirector;
+import com.example.unseenplayer.play.PlayDirector;
 import com.example.unseenplayer.config.ConfigManager;
 import com.example.unseenplayer.debug.SimulationDiagnostics;
 import com.example.unseenplayer.simulation.OfflineSimulator;
@@ -63,6 +64,9 @@ public class TheUnseenPlayer implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTED.register(EventEngine::initialize);
 		// Audio director: positional, occluded, silent most of the time (§9).
 		ServerLifecycleEvents.SERVER_STARTED.register(AudioDirector::initialize);
+		// Direct play: interaction, messing, damage-budgeted terrain traps (§23).
+		// Registers after AudioDirector because its reactions reuse it.
+		ServerLifecycleEvents.SERVER_STARTED.register(PlayDirector::initialize);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PersistentStateManager::onServerStopping);
 		ServerLifecycleEvents.SERVER_STOPPING.register(MemoryManager::onServerStopping);
 		// §13 diagnostics, only when debugMode=true (log-only, never a

@@ -23,6 +23,7 @@ import com.example.unseenplayer.config.ConfigManager;
 import com.example.unseenplayer.event.EventEngine;
 import com.example.unseenplayer.event.EventTypeRegistry;
 import com.example.unseenplayer.memory.MemoryManager;
+import com.example.unseenplayer.play.PlayDirector;
 
 /**
  * §13 debug/trigger commands: an explicit, operator-only diagnostics
@@ -65,6 +66,13 @@ public final class DebugCommands {
 											IdentifierArgument.getId(ctx, "type").getPath()))))
 				.then(Commands.literal("sequence")
 						.executes(ctx -> sequence(ctx.getSource())))
+				.then(Commands.literal("play")
+						.executes(ctx -> play(ctx.getSource(), null))
+						.then(Commands.argument("kind", IdentifierArgument.id())
+								.suggests(SuggestLiteralString.suggestLiteral(
+										"interact", "mess", "trap"))
+								.executes(ctx -> play(ctx.getSource(),
+										IdentifierArgument.getId(ctx, "kind").getPath()))))
 				.then(Commands.literal("silence")
 						.executes(ctx -> silence(ctx.getSource())))
 				.then(Commands.literal("intensity")
@@ -91,6 +99,8 @@ public final class DebugCommands {
 						+ " blocks, debug " + cfg.debugMode), false);
 		source.sendSuccess(() -> Component.literal(
 				"[TUP] audio: " + AudioDirector.statusLine(level)), false);
+		source.sendSuccess(() -> Component.literal(
+				"[TUP] play (§23): " + PlayDirector.statusLine(level)), false);
 		source.sendSuccess(() -> Component.literal(
 				"[TUP] events: " + EventEngine.statusLine(level)), false);
 		source.sendSuccess(() -> Component.literal(
@@ -140,10 +150,32 @@ public final class DebugCommands {
 		return 0;
 	}
 
+	private static int play(CommandSourceStack source, String kind) {
+		String chosen = kind == null ? "mess" : kind.toLowerCase(Locale.ROOT);
+		ServerLevel level = source.getLevel();
+		net.minecraft.server.level.ServerPlayer target = source.getPlayer();
+		if (target == null) {
+			source.sendFailure(Component.literal(
+					"[TUP] /unseen play needs a player executor (run it in game, not from the console)"));
+			return 0;
+		}
+		if (PlayDirector.triggerPlay(level, target, chosen)) {
+			source.sendSuccess(() -> Component.literal(
+					"[TUP] '" + chosen + "' play act scheduled — safety checks still apply, so a trap"
+							+ " may be skipped; decisions appear as [TUP Debug] lines in logs/latest.log"), false);
+			return 1;
+		}
+		source.sendFailure(Component.literal(
+				"[TUP] play act refused (playWithPlayer off, unknown kind, or a §23 safety check failed)"
+						+ " — see [TUP Debug] lines in logs/latest.log"));
+		return 0;
+	}
+
 	private static int silence(CommandSourceStack source) {
 		ServerLevel level = source.getLevel();
 		AudioDirector.silence(level);
 		EventEngine.silence(level);
+		PlayDirector.silence(level);
 		source.sendSuccess(() -> Component.literal(
 				"[TUP] all scheduled activity cleared; the presence is quiet again"), false);
 		return 1;

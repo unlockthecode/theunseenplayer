@@ -28,6 +28,10 @@ public final class ModConfig {
 	public boolean travel = true; // abstract journeys (§7)
 	public boolean dimensionActivity = true; // rare nether crossings (§7)
 
+	// Direct play (§23, philosophy revision 2026-12-21).
+	public boolean playWithPlayer = true; // reactive interactions and messing pranks
+	public boolean playTraps = true; // §23 terrain traps; requires playWithPlayer
+
 	/**
 	 * The presence never acts inside this radius of any player (§2).
 	 * Raising it is always safe; lowering it below 64 risks visibility.
@@ -49,6 +53,8 @@ public final class ModConfig {
 		c.offlineSimulation = getBool(p, "offlineSimulation", c.offlineSimulation);
 		c.travel = getBool(p, "travel", c.travel);
 		c.dimensionActivity = getBool(p, "dimensionActivity", c.dimensionActivity);
+		c.playWithPlayer = getBool(p, "playWithPlayer", c.playWithPlayer);
+		c.playTraps = getBool(p, "playTraps", c.playTraps);
 		c.personalAreaDistance = clamp(getInt(p, "personalAreaDistance", c.personalAreaDistance), 32, 512);
 		c.debugMode = getBool(p, "debugMode", c.debugMode);
 		return c;
@@ -66,6 +72,8 @@ public final class ModConfig {
 		p.setProperty("offlineSimulation", Boolean.toString(offlineSimulation));
 		p.setProperty("travel", Boolean.toString(travel));
 		p.setProperty("dimensionActivity", Boolean.toString(dimensionActivity));
+		p.setProperty("playWithPlayer", Boolean.toString(playWithPlayer));
+		p.setProperty("playTraps", Boolean.toString(playTraps));
 		p.setProperty("personalAreaDistance", Integer.toString(personalAreaDistance));
 		p.setProperty("debugMode", Boolean.toString(debugMode));
 		return p;

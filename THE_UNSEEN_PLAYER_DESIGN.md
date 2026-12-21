@@ -24,13 +24,16 @@ The following restrictions override all other design ideas:
 - Never directly access or manipulate the player's inventory, armor, hotbar, offhand, or ender chest.
 - Never deliberately interfere with redstone or automated machinery.
 - Never manipulate maps, compasses, or navigation items.
-- Never lure hostile mobs toward the player or deliberately create danger.
+- Never lure hostile mobs toward the player.
+- Never endanger the player except as bounded terrain play under §23's damage budget: the presence never attacks, never uses mobs, fire, explosions, or liquids against the player, and never kills.
 - Never explain the presence's identity, origin, or intentions.
 - Never add detection or investigation mechanics.
 - Never make activity predictable through a fixed schedule.
 - Never destroy substantial player structures without safeguards.
 
 The mod must work through ordinary Minecraft world interactions and believable evidence.
+
+Owner amendment, 2026-12-21: the "never create danger" clause above is revised by §23 (playing with the player). Every other rule in this list remains absolute.
 
 ## **3. Confirmed creative direction**
 
@@ -39,7 +42,8 @@ The mod must work through ordinary Minecraft world interactions and believable e
 | Identity         | Ambiguous hybrid                                                  |
 | Personality      | Unclear, inconsistent                                             |
 | Intelligence     | Simulated player behavior plus contextual reactions               |
-| Activity         | Independent, not centered on the player                           |
+| Activity         | Independent, but it notices the player and sometimes plays with them (§23) |
+| Engagement       | Reacts to the player: interactions, pranks, deniable traps (§23)   |
 | Memory           | Persistent but imperfect                                          |
 | Projects         | One major active project at a time                                |
 | Construction     | Small structures and modest infrastructure                        |
@@ -53,7 +57,7 @@ The presence should sometimes behave like an ordinary player and sometimes do th
 
 ## **4. Experience and pacing**
 
-The mod has two layers of activity:
+The mod has three layers of activity (the third added by the 2026-12-21 philosophy revision, §23):
 
 **Ordinary disturbances**
 
@@ -72,6 +76,16 @@ The mod has two layers of activity:
 - A small structure appearing near an established route.
 - Mining activity beneath a player's house.
 - A trail of torches that ends without explanation.
+
+**Direct play (uncommon, §23)**
+
+The presence notices the player and sometimes engages them directly:
+
+- A door opens itself as the player approaches, or swings shut right after they pass through.
+- A chest the player walks toward is rummaged before they reach it.
+- A torch near the player's route is snuffed just as they arrive, leaving them in the dark.
+- Footsteps echo the player's own pace right behind them and stop one beat after they stop.
+- Mining sounds answer the player's own mining, a few blocks further in.
 
 Major disturbances should not happen because a timer expires or because the player reaches a particular progression stage. They should emerge from accumulated world history, opportunities, and unpredictable event selection.
 
@@ -389,6 +403,8 @@ Potential settings:
 | Construction activity      | Controls small construction              |
 | Mining activity            | Controls mining evidence                 |
 | Storage activity           | Controls container interactions          |
+| Play with player           | Controls interactions and pranks (§23)   |
+| Play traps                 | Controls §23 traps                       |
 | Animal activity            | Controls animal-related evidence         |
 | Travel activity            | Controls exploration and travel          |
 | Dimension activity         | Controls other dimensions                |
@@ -533,6 +549,9 @@ These are starting principles, not fixed probabilities.
 | Generated structure exploration | Rare                           |
 | Major disturbances              | Very rare                      |
 | Written evidence                | Extremely rare                 |
+| Direct play reactions (§23)     | Uncommon, reactive             |
+| Play pranks (§23)               | Rare clusters, rare acts       |
+| Play traps (§23)                | Very rare, damage-budgeted     |
 
 Do not implement a simple timer that guarantees an event every few minutes.
 
@@ -570,6 +589,14 @@ Test the mod in both new and existing worlds.
 - Ordinary disturbances remain believable.
 - Major events are rare and contextual.
 - The experience remains ambiguous even after extended play.
+
+### **Play and trap tests (§23)**
+
+- No trap ever kills the player: the deepest legal trap on a full-health player always leaves at least half a heart.
+- Traps never fire in creative or spectator, on players at or below two hearts, or when the player is fighting, building, or sleeping.
+- Trap terrain is always natural, survivable, and escapable: no lava, water, cactus, or void inside or below the pit.
+- No trap or play act is ever observed mid-act by the player.
+- Disabling `playTraps` or `playWithPlayer` removes the behavior entirely; §2 rules still hold with them enabled.
 
 ## **18. Development roadmap**
 
@@ -721,6 +748,66 @@ These are implementation details, not unresolved creative preferences. The codin
 - Limits on offline event execution.
 
 Do not delay the entire project trying to solve every technical detail upfront. Resolve each when its development phase arrives.
+
+## **22. Anchored audio scenes (implemented)**
+
+Every sound scene the presence produces is anchored to a real, existing object in the world — a door, a chest, a torch, a live mining face, a walkable surface. A scene anchors only to something the player could plausibly hear being used by another player, and the anchor's own state gates the scene (a closed door can creak, a lit torch can be snuffed, a chest can be rummaged). Implemented in `AudioDirector` (see its class documentation); this section records the doctrine that earlier code cites as "§22".
+
+## **23. Playing with the player (philosophy revision, 2026-12-21)**
+
+Owner direction: the presence is not only an unexplained neighbor. Sometimes it plays with the player — interacting with them, messing with them, and setting up traps that can genuinely hurt. This section revises §2 ("never deliberately create danger") and is itself governed by the safety floor below; where older sections read as forbidding engagement, this section wins.
+
+### Doctrine
+
+The presence treats the world — and the player inside it — as its playground. It does not hunt, and it is never a monster (§1, §21): it behaves like a bored, curious, occasionally cruel player who is playing the same world and has noticed you. It messes with you the way a sibling messes with you: doors that move as you walk up, torches that go dark around you, footsteps that echo yours and stop one beat after you stop, your own mining answered from a few blocks further in — and, rarely, traps.
+
+### The three layers of direct play
+
+1. **Interaction (uncommon, reactive)** — triggered by what the player just did, at moderate proximity:
+   - A door the player opens swings shut again right behind them.
+   - A chest the player closes is rummaged seconds later, contents untouched.
+   - The player's mining is answered by mining sounds a few blocks further in, which stop when approached.
+   - Footsteps pick up the player's own walking rhythm right behind them and stop one beat after they stop.
+2. **Messing (rare, unprompted)** — small pranks near the player:
+   - A torch on the player's route is snuffed just as they arrive, leaving darkness.
+   - A door ahead of a walking player opens itself before they touch it.
+   - A single plain block (cobblestone, dirt) is placed directly behind a walking player.
+   - A single cheap item is dropped on the ground right behind the player.
+3. **Traps (very rare)** — deniable terrain hazards on the player's predicted route:
+   - A covered-shaft pit: a 1×1 column of plain natural ground ahead of a walking player is dug out with an audible mining rhythm and left open; the fall does bounded, non-lethal damage. Shaft depth is derived from the player's current health, never more than 7 blocks (see the damage budget).
+   - A narrow cactus pinch was planned (a cactus in a dark natural corridor the player is about to walk through) and is **not implemented**: repeated cactus contact repeats its hit, so no health floor at placement time can bound it. The "never lethal" rule below forbids unbounded harm.
+
+### The damage budget (hard safety floor)
+
+Every trap obeys ALL of the following; if any single check fails, the act is skipped — never forced:
+
+- **Never lethal.** A trap may never reduce the player below 1 HP (half a heart). Planned damage is capped at `min(4 HP, health − 1 HP)`; traps are skipped entirely for players at or below 2 hearts (4 HP). Repeated traps across a session may accumulate — driving a careless player toward half a heart is allowed; killing them is not, ever.
+- **Overshoot reserve.** Vanilla fall damage is `floor(fallDistance − 3)`, and a player can enter a shaft from a step above it or mid-jump, which adds up to 2 more HP. The plan therefore reserves that much: planned damage is `min(4 HP, floor(health) − 1 HP − 2 HP)` and the shaft depth is `planned + 3`, so even the worst realistic entry leaves at least half a heart. The depth is re-derived from the player's health at the moment the ground is actually removed, not only when the trap is planned: if they have been hurt in between, the shaft is shallower or skipped.
+- **Terrain only.** Harm may only come from ordinary terrain consequences: falling into a pit the presence dug, touching a cactus it planted. The presence never attacks, never spawns or commands entities, never uses fire, explosions, drowning, or lava, never floods, and never destroys the block a player stands on.
+- **Survivable and escapable.** Pits are at most 8 blocks deep, end on solid natural ground, and cannot contain or sit above lava, water, cactus, or a void drop. The player can always pillar or dig out.
+- **Deniable and unseen.** Traps only occur on plain natural terrain away from player builds (§8.8 protections still apply), only where the player is actually walking (predicted from their own movement), and only when no player can see the act happen (gaze and proximity guards as in §2 "never visible"). The player may notice the prepared ground, never the act.
+- **Never creative or spectator.** Players in creative or spectator modes never receive traps.
+- **All other §2 rules hold at any distance** — the play band only re-anchors proximity for the acts above; containers, redstone, maps, mobs, and identity stay untouched.
+
+### Pacing
+
+Direct play is the loudest layer of the experience and therefore the rarest. Interactions are reactive and capped by per-player cooldowns; messing comes in rare clusters with long gaps; traps are rare even inside a cluster and carry their own long per-player cooldown. Long silences still dominate (§4, §9). The presence never plays with a player who is fighting, building, or sleeping, and never plays with the same player twice in quick succession.
+
+### Config (§12)
+
+- `playWithPlayer` (default true) — enables interaction reactions and messing.
+- `playTraps` (default true) — enables the trap layer; requires `playWithPlayer`.
+
+### Implementation status (v0.1.0)
+
+`com.example.unseenplayer.play.PlayDirector` implements all three layers and is the only place §23 acts.
+
+- **Interaction:** `PlayerBlockBreakEvents.AFTER` answers the player's mining with mining or footsteps a distance away; `UseBlockCallback` schedules a door the player closed to swing shut behind them, and a chest or barrel they closed to open and close again a few seconds later (contents never touched, and the callback always returns `PASS`).
+- **Messing:** on the scheduled beat, one of four pranks on the player's own walking route — snuff a torch/lantern ahead of them (never a redstone torch), open a hand door ahead, place a single cobblestone or dirt block behind them, or drop a single cobblestone/dirt item behind them with a 3-second pickup delay so it stays where it was left.
+- **Traps:** a 1×1 shaft dug into plain natural ground 10–20 blocks ahead of a walking player, preceded by an audible 3–5-hit mining rhythm at the spot. Column legality requires natural solid blocks with no fluid in or beside them, a solid non-air floor under the pit, and a 5×5 patch of air-or-natural terrain only (no player structures).
+- **Guards, shared by every act:** nothing fires for creative or spectator players, sleeping players, players in damage recovery, or players with recent combat history or hostiles within 12 blocks; nothing fires within 8 blocks of a player-placed block entity (their base); no act runs while the act spot is witnessed — any player within 6 blocks, or looking at it with clear line of sight and light level 7+, cancels it. Darkness only hides an act from beyond 12 blocks.
+- **Play cadence:** first beat 2–5 minutes after the world loads, then 8–22 minutes between beats; reactive interactions have their own 3–8 minute per-player cooldowns; traps carry their own 20–50 minute per-player cooldown and fire on only 22% of beats. All gaps scale by `intensity` through `gapFactor()`.
+- **Debug (§13):** `/unseen play [interact|mess|trap]` forces one act on the executing player with every safety check still applied (a refused trap is reported as scheduled-but-may-be-skipped, and the reason appears as a `[TUP Debug]` line); `/unseen silence` clears pending play acts; `/unseen status` reports the next play beat, pending acts, tracked players, and whether traps are armed.
 
 ## **21. Final product definition**
 
