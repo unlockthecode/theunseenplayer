@@ -5,6 +5,7 @@ import java.util.Deque;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 
@@ -14,7 +15,19 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.block.BarrelBlock;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.RedstoneTorchBlock;
+import net.minecraft.world.level.block.TorchBlock;
+import net.minecraft.world.level.block.TrappedChestBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 import com.example.unseenplayer.TheUnseenPlayer;
 import com.example.unseenplayer.config.ConfigManager;
@@ -31,12 +44,20 @@ import com.example.unseenplayer.config.ConfigManager;
  * long-silence dread of a long-established haunting. Scenes spawn mostly
  * BEHIND the listener,
  * just outside view, and cut to silence the instant anyone walks up close
- * or turns to look at them. Scenes are player-like: walking bursts on the
- * local surface material (sometimes closing in on the listener and cutting
- * out right behind them), a short mining rhythm that cuts off mid-swing,
- * a single door sound, an isolated block placement, a chest rummaged
- * through out of sight, a stumble just past the edge of view. Everything
- * is vanilla audio at a world position — the presence is never rendered (§2).
+ * or turns to look at them.
+ *
+ * Scenes are ANCHORED TO REAL WORLD OBJECTS wherever one exists in the
+ * band behind the listener (§22 noticeability pass): a wooden door actually
+ * opens — its real sound at its real hinge — and sometimes stays open as a
+ * findable trace; a chest or barrel is rummaged at its own position; a
+ * torch or lantern is snuffed out and drops where it hung; a mining rhythm
+ * lands on real ground and finishes by breaking the block it hammered,
+ * leaving a fresh hole; footstep bursts pursue the listener, re-aiming as
+ * the listener moves, and cut out just short of them. With no real object
+ * nearby a scene plays as phantom audio instead. Every interaction is a
+ * plain block/sound operation with no entity: the presence itself is never
+ * rendered, and no scene ever fires while a listener is looking at it
+ * (§2 "never visible" — the act is never witnessed, only its result).
  */
 public final class AudioDirector {
 	/** Quiet gaps between scenes: 2.5-9 minutes — silence is common, not constant. */
@@ -89,12 +110,22 @@ public final class AudioDirector {
 	private static final double BEHIND_BIAS_CHANCE = 0.75;
 	private static final double BEHIND_HALF_ARC_RADIANS = Math.toRadians(55);
 	/**
-	 * Approach bursts (§9): some footstep bursts walk AT the listener and
-	 * stop on their own just short of the abort radius — footsteps that
-	 * close in behind you and then cut to nothing.
+	 * Approach bursts (§9): most footstep bursts walk AT the listener,
+	 * re-aiming as the listener moves, and cut out just short of them —
+	 * footsteps that close in behind you and then stop.
 	 */
-	private static final double FOLLOW_CHANCE = 0.40;
+	private static final double FOLLOW_CHANCE = 0.60;
 	private static final int FOLLOW_STOP_DISTANCE = 9;
+	/**
+	 * Anchored scenes (§22): how hard the director looks for a real door /
+	 * container / light behind the listener before falling back to phantom
+	 * audio. Each sample is a legal scene origin; the object must sit
+	 * within {@link #ANCHOR_RADIUS} blocks of one of them.
+	 */
+	private static final int ANCHOR_SEARCH_SAMPLES = 8;
+	private static final int ANCHOR_RADIUS = 3;
+	/** A door opened out of sight sometimes stays open — a findable trace. */
+	private static final double DOOR_STAY_OPEN_CHANCE = 0.30;
 
 	/** One scheduled one-shot sound (door, placement, mining hit). */
 	private record PendingSound(long tick, BlockPos pos,
@@ -109,6 +140,8 @@ public final class AudioDirector {
 		int remaining;
 		int cadence;
 		long nextTick;
+		/** True when this burst re-aims at the listener every step (§9). */
+		boolean follow;
 	}
 
 	private static boolean scheduled;
@@ -225,41 +258,114 @@ public final class AudioDirector {
 
 	private static void scheduleScene(ServerLevel level, long now) {
 		ThreadLocalRandom rng = ThreadLocalRandom.current();
-		BlockPos origin = pickOrigin(level);
-		if (origin == null) {
-			return; // No plausible spot this tick — silent instead of forced.
-		}
-		int roll = rng.nextInt(10);
+		int roll = rng.nextInt(12);
 		String kind;
-		if (roll < 4) {
+		if (roll < 5) {
 			kind = "footsteps";
-			scheduleFootsteps(level, now, origin);
-		} else if (roll < 6) {
-			kind = "mining";
-			scheduleMining(level, now, origin);
 		} else if (roll < 7) {
-			kind = "placement";
-			pending.add(new PendingSound(now + rng.nextInt(20, 60), origin, (lvl, pos) ->
-					PositionalSoundManager.placement(lvl, pos), AudioDirector::farEnough));
-		} else if (roll < 8) {
+			kind = "mining";
+		} else if (roll == 7) {
+			kind = "torch";
+		} else if (roll == 8) {
 			kind = "door";
-			long tick = now + rng.nextInt(20, 80);
-			pending.add(new PendingSound(tick, origin, (lvl, pos) ->
-					PositionalSoundManager.playAt(lvl, pos, SoundEvents.WOODEN_DOOR_OPEN, 0.8f,
-							0.9f + lvl.getRandom().nextFloat() * 0.15f), AudioDirector::farEnough));
-		} else if (roll < 9) {
+		} else if (roll == 9) {
 			kind = "chest";
-			scheduleChest(level, now, origin);
+		} else if (roll == 10) {
+			kind = "placement";
 		} else {
 			kind = "grunt";
-			pending.add(new PendingSound(now + rng.nextInt(10, 40), origin, (lvl, pos) ->
-					PositionalSoundManager.playAt(lvl, pos, SoundEvents.GENERIC_SMALL_FALL, 0.7f,
-							0.85f + lvl.getRandom().nextFloat() * 0.2f), AudioDirector::farEnough));
+		}
+		BlockPos where = scheduleKind(level, now, kind);
+		if (where == null && !kind.equals("footsteps")) {
+			// No real door/chest/light in the band (or no legal origin):
+			// fall back to walking sounds rather than dropping the scene.
+			com.example.unseenplayer.debug.DebugLogger.event(
+					"scene re-rolled: no anchor for " + kind);
+			kind = "footsteps";
+			where = scheduleFootsteps(level, now, pickOrigin(level));
+		}
+		if (where == null) {
+			return; // Nothing legal this tick — stay silent instead of forced.
 		}
 		// §13 diagnostics: scenes are loggable decisions, never player-facing.
 		com.example.unseenplayer.debug.DebugLogger.event(
-				"scene scheduled: " + kind + " at " + origin.toShortString()
+				"scene scheduled: " + kind + " at " + where.toShortString()
 						+ (clusterRemaining > 0 ? " (cluster, " + clusterRemaining + " left)" : ""));
+	}
+
+	/**
+	 * Runs one kind of scene. Returns the scene's world position, or null
+	 * when the kind needs an anchor that nothing nearby satisfies (a real
+	 * door / container / light) — the caller decides whether to re-roll or
+	 * stay silent.
+	 */
+	private static BlockPos scheduleKind(ServerLevel level, long now, String kind) {
+		ThreadLocalRandom rng = ThreadLocalRandom.current();
+		switch (kind) {
+			case "footsteps" -> {
+				return scheduleFootsteps(level, now, pickOrigin(level));
+			}
+			case "mining" -> {
+				BlockPos origin = pickOrigin(level);
+				return origin == null ? null : scheduleMining(level, now, origin);
+			}
+			case "placement" -> {
+				BlockPos origin = pickOrigin(level);
+				if (origin == null) {
+					return null;
+				}
+				pending.add(new PendingSound(now + rng.nextInt(20, 60), origin, (lvl, pos) ->
+						PositionalSoundManager.placement(lvl, pos), AudioDirector::farEnough));
+				return origin;
+			}
+			case "door" -> {
+				BlockPos door = findAnchor(level, AudioDirector::isClosedHandDoor);
+				return door == null ? null : scheduleDoor(level, now, door);
+			}
+			case "chest" -> {
+				BlockPos chest = findAnchor(level, AudioDirector::isRummageableContainer);
+				return chest == null ? null : scheduleChest(level, now, chest);
+			}
+			case "torch" -> {
+				BlockPos light = findAnchor(level, AudioDirector::isSnuffableLight);
+				return light == null ? null : scheduleTorch(level, now, light);
+			}
+			case "grunt" -> {
+				BlockPos origin = pickOrigin(level);
+				if (origin == null) {
+					return null;
+				}
+				pending.add(new PendingSound(now + rng.nextInt(10, 40), origin, (lvl, pos) ->
+						PositionalSoundManager.playAt(lvl, pos, SoundEvents.GENERIC_SMALL_FALL, 0.7f,
+								0.85f + lvl.getRandom().nextFloat() * 0.2f), AudioDirector::farEnough));
+				return origin;
+			}
+			default -> {
+				return null;
+			}
+		}
+	}
+
+	/**
+	 * Finds a real object to interact with (§22): samples legal scene
+	 * origins behind the listener and looks for a matching block within
+	 * {@link #ANCHOR_RADIUS} blocks of each. Returns the object's position.
+	 */
+	private static BlockPos findAnchor(ServerLevel level, Predicate<BlockState> match) {
+		for (int i = 0; i < ANCHOR_SEARCH_SAMPLES; i++) {
+			BlockPos candidate = pickOrigin(level);
+			if (candidate == null) {
+				continue;
+			}
+			for (BlockPos p : BlockPos.betweenClosed(
+					candidate.offset(-ANCHOR_RADIUS, -ANCHOR_RADIUS, -ANCHOR_RADIUS),
+					candidate.offset(ANCHOR_RADIUS, ANCHOR_RADIUS, ANCHOR_RADIUS))) {
+				if (match.test(level.getBlockState(p))) {
+					return p.immutable();
+				}
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -301,13 +407,16 @@ public final class AudioDirector {
 	}
 
 	/**
-	 * A walking burst (§9): 6-20 steps at a human walking cadence, drifting
-	 * in one direction. Each step re-surfaces via the heightmap, so the path
-	 * follows terrain instead of cutting through hills. Sometimes the burst
-	 * walks AT the listener and stops on its own just short of them —
-	 * footsteps that close in behind you and cut to nothing.
+	 * A walking burst (§9): 6-20 steps at a human walking cadence. Each
+	 * step re-surfaces via the heightmap, so the path follows terrain
+	 * instead of cutting through hills. Following bursts re-aim AT the
+	 * listener EVERY step — they track you as you move — and cut to
+	 * nothing just short of them.
 	 */
-	private static void scheduleFootsteps(ServerLevel level, long now, BlockPos origin) {
+	private static BlockPos scheduleFootsteps(ServerLevel level, long now, BlockPos origin) {
+		if (origin == null) {
+			return null;
+		}
 		ThreadLocalRandom rng = ThreadLocalRandom.current();
 		FootstepBurst burst = new FootstepBurst();
 		burst.cursor = origin.above();
@@ -317,19 +426,22 @@ public final class AudioDirector {
 		if (nearest != null && rng.nextDouble() < FOLLOW_CHANCE) {
 			double dist = Math.sqrt(nearest.distanceToSqr(
 					origin.getX(), origin.getY(), origin.getZ()));
-			if (dist > FOLLOW_STOP_DISTANCE + 3) {
-				// Aim at the listener, walking the surface (§9). The guard
-				// below still cuts the walk dead if they turn and LOOK.
+			if (dist > FOLLOW_STOP_DISTANCE + 2) {
+				// Aim at the listener and keep re-aiming as they move (§9).
+				// The farEnough guard still cuts the walk dead if they turn
+				// and LOOK.
+				burst.follow = true;
 				burst.direction = Direction.getNearest(
 						nearest.getBlockX() - origin.getX(), 0,
 						nearest.getBlockZ() - origin.getZ(), Direction.NORTH);
-				steps = Math.max(2, Math.min(10, (int) dist - FOLLOW_STOP_DISTANCE));
+				steps = 4 + rng.nextInt(Math.max(2, (int) dist - FOLLOW_STOP_DISTANCE));
 			}
 		}
 		burst.remaining = steps;
 		burst.cadence = 6 + rng.nextInt(2); // ~0.3s per step
 		burst.nextTick = now;
 		activeBurst = burst;
+		return origin;
 	}
 
 	/** Nearest listener to a position, or null when nobody is around. */
@@ -347,18 +459,138 @@ public final class AudioDirector {
 	}
 
 	/**
-	 * Someone rummaging just out of sight (§9): a chest opens, is worked
-	 * for a couple of seconds, then closes. In a base this reads as an
-	 * intrusion; in the wild, as a stranger's cache.
+	 * A real chest or barrel rummaged just out of sight (§9, §22): its own
+	 * lid opens at its own position, it is worked for a couple of seconds,
+	 * then the lid closes. In a base this reads as an intrusion; in the
+	 * wild, as a stranger's cache. The container's contents are never
+	 * touched (§2) — the sound comes from the real block you own.
 	 */
-	private static void scheduleChest(ServerLevel level, long now, BlockPos origin) {
+	private static BlockPos scheduleChest(ServerLevel level, long now, BlockPos chestPos) {
 		ThreadLocalRandom rng = ThreadLocalRandom.current();
-		pending.add(new PendingSound(now + rng.nextInt(10, 40), origin, (lvl, pos) ->
-				PositionalSoundManager.playAt(lvl, pos, SoundEvents.CHEST_OPEN, 0.7f, 1.0f),
+		boolean barrel = level.getBlockState(chestPos).getBlock() instanceof BarrelBlock;
+		pending.add(new PendingSound(now + rng.nextInt(10, 40), chestPos, (lvl, pos) ->
+				PositionalSoundManager.playAt(lvl, pos,
+						barrel ? SoundEvents.BARREL_OPEN : SoundEvents.CHEST_OPEN, 0.8f,
+						0.95f + lvl.getRandom().nextFloat() * 0.1f),
 				AudioDirector::farEnough));
-		pending.add(new PendingSound(now + rng.nextInt(80, 160), origin, (lvl, pos) ->
-				PositionalSoundManager.playAt(lvl, pos, SoundEvents.CHEST_CLOSE, 0.7f, 1.0f),
+		pending.add(new PendingSound(now + rng.nextInt(80, 160), chestPos, (lvl, pos) ->
+				PositionalSoundManager.playAt(lvl, pos,
+						barrel ? SoundEvents.BARREL_CLOSE : SoundEvents.CHEST_CLOSE, 0.8f,
+						0.95f + lvl.getRandom().nextFloat() * 0.1f),
 				AudioDirector::farEnough));
+		return chestPos;
+	}
+
+	/**
+	 * A real wooden door opens out of sight (§22): the actual door block
+	 * flips via vanilla's own toggle — its real sound, at its real hinge —
+	 * and closes itself a few seconds later. Sometimes it stays open: a
+	 * door you closed, found open, hours later. If anyone turns to look
+	 * before it fires, nothing happens; if someone is watching when it
+	 * closes, it closes without a sound.
+	 */
+	private static BlockPos scheduleDoor(ServerLevel level, long now, BlockPos doorPos) {
+		ThreadLocalRandom rng = ThreadLocalRandom.current();
+		boolean stayOpen = rng.nextDouble() < DOOR_STAY_OPEN_CHANCE;
+		pending.add(new PendingSound(now + rng.nextInt(20, 80), doorPos, (lvl, pos) -> {
+			openDoor(lvl, pos);
+			if (!stayOpen) {
+				// Self-revert. The guard is intentionally pass-through: an
+				// open door left mid-room is a lingering manifestation, so
+				// it always closes — quietly if someone is watching.
+				pending.add(new PendingSound(lvl.getGameTime() + rng.nextInt(60, 140), pos,
+						AudioDirector::closeDoor, (l, p) -> true));
+			}
+		}, AudioDirector::farEnough));
+		return doorPos;
+	}
+
+	/** The LOWER half position of the door at {@code pos}, or null. */
+	private static BlockPos doorBasePos(ServerLevel level, BlockPos pos) {
+		BlockState s = level.getBlockState(pos);
+		if (s.getBlock() instanceof DoorBlock) {
+			return s.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER ? pos.below() : pos;
+		}
+		BlockState below = level.getBlockState(pos.below());
+		if (below.getBlock() instanceof DoorBlock) {
+			return below.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER ? pos.below().below() : pos.below();
+		}
+		return null;
+	}
+
+	private static void openDoor(ServerLevel level, BlockPos pos) {
+		BlockPos base = doorBasePos(level, pos);
+		if (base == null) {
+			return;
+		}
+		BlockState baseState = level.getBlockState(base);
+		if (!(baseState.getBlock() instanceof DoorBlock door)) {
+			return;
+		}
+		// Vanilla toggle: flips both halves and plays the door's own sound (§22).
+		door.setOpen(null, level, baseState, base, true);
+	}
+
+	private static void closeDoor(ServerLevel level, BlockPos pos) {
+		BlockPos base = doorBasePos(level, pos);
+		if (base == null) {
+			return;
+		}
+		BlockState baseState = level.getBlockState(base);
+		if (!(baseState.getBlock() instanceof DoorBlock door)) {
+			return;
+		}
+		if (farEnough(level, base)) {
+			door.setOpen(null, level, baseState, base, false); // closes with its normal sound
+			return;
+		}
+		// Someone is watching or standing right there: the door closes
+		// silently — a raw setBlock bypasses the door's sound, and flag 10
+		// leaves observers inert (§2 "no redstone interference").
+		level.setBlock(base, baseState.setValue(DoorBlock.OPEN, false), 10);
+		BlockPos upper = base.above();
+		BlockState upperState = level.getBlockState(upper);
+		if (upperState.getBlock() instanceof DoorBlock) {
+			level.setBlock(upper, upperState.setValue(DoorBlock.OPEN, false), 10);
+		}
+	}
+
+	/**
+	 * A light snuffed out behind you (§22): the actual torch or lantern is
+	 * extinguished at its real position — the fizz plays, the block drops
+	 * where it hung, and the corner you lit an hour ago is dark. Redstone
+	 * torches are never touched (§2).
+	 */
+	private static BlockPos scheduleTorch(ServerLevel level, long now, BlockPos lightPos) {
+		ThreadLocalRandom rng = ThreadLocalRandom.current();
+		pending.add(new PendingSound(now + rng.nextInt(10, 60), lightPos, (lvl, pos) -> {
+			PositionalSoundManager.playAt(lvl, pos, SoundEvents.FIRE_EXTINGUISH, 0.7f,
+					0.9f + lvl.getRandom().nextFloat() * 0.2f);
+			lvl.destroyBlock(pos, true); // drops the torch: a trace exactly where the light was
+		}, AudioDirector::farEnough));
+		return lightPos;
+	}
+
+	/** A closed wooden door nobody's machinery is holding shut (§2). */
+	private static boolean isClosedHandDoor(BlockState s) {
+		return s.getBlock() instanceof DoorBlock door
+				&& door.type().canOpenByHand()
+				&& !s.getValue(DoorBlock.POWERED)
+				&& !s.getValue(DoorBlock.OPEN);
+	}
+
+	/** Chests and barrels; trapped chests excluded (their trigger is redstone, §2). */
+	private static boolean isRummageableContainer(BlockState s) {
+		Block b = s.getBlock();
+		return (b instanceof ChestBlock || b instanceof BarrelBlock)
+				&& !(b instanceof TrappedChestBlock);
+	}
+
+	/** Torches and lanterns; redstone variants are circuitry — off-limits (§2). */
+	private static boolean isSnuffableLight(BlockState s) {
+		Block b = s.getBlock();
+		return (b instanceof TorchBlock || b instanceof LanternBlock)
+				&& !(b instanceof RedstoneTorchBlock);
 	}
 
 	private static boolean runFootstepBurst(ServerLevel level, long now) {
@@ -379,6 +611,28 @@ public final class AudioDirector {
 					"footstep burst cut short by a listener (" + burst.remaining + " steps left)");
 			return false;
 		}
+		if (burst.follow) {
+			ServerPlayer target = nearestListener(level, burst.cursor);
+			if (target == null) {
+				activeBurst = null;
+				return false;
+			}
+			double dx = target.getX() - (burst.cursor.getX() + 0.5);
+			double dz = target.getZ() - (burst.cursor.getZ() + 0.5);
+			if (dx * dx + dz * dz <= (FOLLOW_STOP_DISTANCE + 1.0) * (FOLLOW_STOP_DISTANCE + 1.0)) {
+				activeBurst = null; // Arrived just short of the listener: cut to nothing (§9).
+				com.example.unseenplayer.debug.DebugLogger.event(
+						"following footsteps stopped just short of the listener ("
+								+ burst.remaining + " steps left)");
+				return false;
+			}
+			// Re-aim at the listener's CURRENT position with a wobble, so
+			// the pursuit tracks movement without being laser-straight.
+			double angle = Math.atan2(dz, dx) + (level.getRandom().nextDouble() - 0.5) * 0.7;
+			burst.direction = Direction.getNearest(
+					(int) Math.round(Math.cos(angle) * 100), 0,
+					(int) Math.round(Math.sin(angle) * 100), Direction.NORTH);
+		}
 		PositionalSoundManager.footstep(level, burst.cursor.below());
 		burst.remaining--;
 		burst.nextTick = now + burst.cadence + level.getRandom().nextInt(2);
@@ -391,12 +645,15 @@ public final class AudioDirector {
 	}
 
 	/**
-	 * A short mining rhythm (§9): regular hits on one block, then the break
-	 * sound — unless someone walks up close first, in which case the rest
-	 * of the schedule is dropped and only silence answers.
+	 * A short mining rhythm (§9, §22): regular hits on ONE real block,
+	 * then the break sound — and if the block is plain natural ground,
+	 * it is actually broken: a fresh hole in the terrain behind you with
+	 * the block dropped in it. Someone walking up close first drops the
+	 * whole schedule, and only silence answers.
 	 */
-	private static void scheduleMining(ServerLevel level, long now, BlockPos origin) {
+	private static BlockPos scheduleMining(ServerLevel level, long now, BlockPos origin) {
 		ThreadLocalRandom rng = ThreadLocalRandom.current();
+		boolean realBreak = canTakeBlock(level, origin);
 		int hits = 4 + rng.nextInt(9);
 		long cadence = 10 + rng.nextInt(5);
 		for (int i = 0; i < hits; i++) {
@@ -406,10 +663,36 @@ public final class AudioDirector {
 					? (lvl, pos) -> {
 						PositionalSoundManager.miningHit(lvl, pos);
 						PositionalSoundManager.miningBreak(lvl, pos);
+						if (realBreak) {
+							lvl.destroyBlock(pos, true); // the heard mining leaves the hole it promised
+						}
 					}
 					: (lvl, pos) -> PositionalSoundManager.miningHit(lvl, pos),
 					AudioDirector::farEnough));
 		}
+		return origin;
+	}
+
+	/**
+	 * Only untouched natural terrain gets broken by a mining scene (§22):
+	 * base stone, dirt and sand. Placed blocks, containers, anything
+	 * supporting something on top, and all machinery stay exactly where
+	 * the player left them (§2).
+	 */
+	private static boolean canTakeBlock(ServerLevel level, BlockPos pos) {
+		BlockState s = level.getBlockState(pos);
+		if (s.getBlock() instanceof BaseEntityBlock || !s.isSolid()) {
+			return false;
+		}
+		boolean natural = s.is(BlockTags.BASE_STONE_OVERWORLD)
+				|| s.is(BlockTags.DIRT)
+				|| s.is(BlockTags.SAND);
+		if (!natural) {
+			return false;
+		}
+		// Never undermine anything: only break free-standing terrain with
+		// air above and solid ground beneath.
+		return level.getBlockState(pos.above()).isAir() && !level.getBlockState(pos.below()).isAir();
 	}
 
 	/**
@@ -459,35 +742,19 @@ public final class AudioDirector {
 
 	/**
 	 * Forces one scene right now, for playtests and demo footage (§13).
-	 * Returns false when audio is disabled or no plausible origin exists.
+	 * Anchored kinds (door/chest/torch) need a real object in the band;
+	 * returns false when audio is disabled or nothing legal exists.
 	 */
 	public static boolean triggerScene(ServerLevel level, String kind) {
 		if (!ConfigManager.get().audio) {
 			return false; // Simulated sounds disabled (§12).
 		}
-		long now = level.getGameTime();
-		BlockPos origin = pickOrigin(level);
-		if (origin == null) {
+		BlockPos where = scheduleKind(level, level.getGameTime(), kind);
+		if (where == null) {
 			return false;
 		}
-		switch (kind) {
-			case "footsteps" -> scheduleFootsteps(level, now, origin);
-			case "mining" -> scheduleMining(level, now, origin);
-			case "placement" -> pending.add(new PendingSound(now, origin, (lvl, pos) ->
-					PositionalSoundManager.placement(lvl, pos), AudioDirector::farEnough));
-			case "door" -> pending.add(new PendingSound(now, origin, (lvl, pos) ->
-					PositionalSoundManager.playAt(lvl, pos, SoundEvents.WOODEN_DOOR_OPEN, 0.8f, 1.0f),
-					AudioDirector::farEnough));
-			case "chest" -> scheduleChest(level, now, origin);
-			case "grunt" -> pending.add(new PendingSound(now, origin, (lvl, pos) ->
-					PositionalSoundManager.playAt(lvl, pos, SoundEvents.GENERIC_SMALL_FALL, 0.7f, 1.0f),
-					AudioDirector::farEnough));
-			default -> {
-				return false;
-			}
-		}
 		com.example.unseenplayer.debug.DebugLogger.event(
-				"debug scene triggered: " + kind + " at " + origin.toShortString());
+				"debug scene triggered: " + kind + " at " + where.toShortString());
 		return true;
 	}
 

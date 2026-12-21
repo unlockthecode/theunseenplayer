@@ -38,7 +38,7 @@ import com.example.unseenplayer.memory.MemoryManager;
  */
 public final class DebugCommands {
 	private static final List<String> SCENE_KINDS = List.of(
-			"footsteps", "mining", "placement", "door", "chest", "grunt");
+			"footsteps", "mining", "placement", "door", "chest", "torch", "grunt");
 
 	private DebugCommands() {
 	}
