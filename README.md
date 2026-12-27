@@ -2,6 +2,13 @@
 
 [![build](https://github.com/unlockthecode/theunseenplayer/actions/workflows/build.yml/badge.svg)](https://github.com/unlockthecode/theunseenplayer/actions/workflows/build.yml)
 
+<p align="center">
+  <img src="https://img.shields.io/badge/Fabric%20Loader-0.20.1%2B-DB6136?style=flat-square" alt="Fabric Loader 0.20.1+">
+  <img src="https://img.shields.io/badge/Minecraft-~26.4-62BF9C?style=flat-square&logo=minecraft&logoColor=white" alt="Minecraft ~26.4">
+  <img src="https://img.shields.io/badge/Java-25%2B-E76F00?style=flat-square" alt="Java 25+">
+  <img src="https://img.shields.io/badge/License-CC0--1.0-blue?style=flat-square" alt="License: CC0-1.0">
+</p>
+
 The Unseen Player is a subtle psychological horror mod that simulates another player secretly surviving in your Minecraft world. Discover abandoned shelters, altered chests, mysterious tunnels, and distant footsteps. Its presence is never visible, its intentions remain unknown, and every unexplained detail leaves you questioning what happened.
 
 Fabric mod for Minecraft (vanilla API only, no mixins - maximally compatible with other mods).
