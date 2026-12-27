@@ -1,5 +1,7 @@
 # theunseenplayer
 
+[![build](https://github.com/unlockthecode/theunseenplayer/actions/workflows/build.yml/badge.svg)](https://github.com/unlockthecode/theunseenplayer/actions/workflows/build.yml)
+
 The Unseen Player is a subtle psychological horror mod that simulates another player secretly surviving in your Minecraft world. Discover abandoned shelters, altered chests, mysterious tunnels, and distant footsteps. Its presence is never visible, its intentions remain unknown, and every unexplained detail leaves you questioning what happened.
 
 Fabric mod for Minecraft (vanilla API only, no mixins - maximally compatible with other mods).
@@ -38,7 +40,7 @@ All world modifications go through `EventEngine` -> `EventValidator` -> `Presenc
 
 ## Version support
 
-The mod targets Minecraft `~26.4` (see `src/main/resources/fabric.mod.json`).
+The mod targets Minecraft `~26.4` (set in `gradle.properties`, mirrored into the mod's `fabric.mod.json` depends block).
 No Fabric mod can run on every version from a single jar: the code is compiled
 against one version's mapped classes, so a different Minecraft version needs a
 recompile at minimum. This mod is structured to make that porting cheap:
@@ -65,3 +67,7 @@ build-setup change, not a code rewrite.
 ```
 
 Full design and the 10-phase roadmap live in `THE_UNSEEN_PLAYER_DESIGN.md`; implementation status per phase in `IMPLEMENTATION_NOTES.md`.
+
+## License
+
+CC0 1.0 Universal — see [LICENSE](LICENSE). The mod's `fabric.mod.json` metadata declares the same license.
