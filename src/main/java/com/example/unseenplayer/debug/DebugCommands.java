@@ -19,6 +19,8 @@ import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionLevel;
 
 import com.example.unseenplayer.audio.AudioDirector;
+import com.example.unseenplayer.play.PlayDirector;
+import com.example.unseenplayer.play.StalkerDirector;
 import com.example.unseenplayer.config.ConfigManager;
 import com.example.unseenplayer.event.EventEngine;
 import com.example.unseenplayer.event.EventTypeRegistry;
@@ -73,6 +75,13 @@ public final class DebugCommands {
 										"interact", "mess", "trap"))
 								.executes(ctx -> play(ctx.getSource(),
 										IdentifierArgument.getId(ctx, "kind").getPath()))))
+				.then(Commands.literal("stalker")
+						.executes(ctx -> stalker(ctx.getSource(), null))
+						.then(Commands.argument("sub", IdentifierArgument.id())
+								.suggests(SuggestLiteralString.suggestLiteral(
+										"status", "clear", "reset", "force"))
+								.executes(ctx -> stalker(ctx.getSource(),
+										IdentifierArgument.getId(ctx, "sub").getPath()))))
 				.then(Commands.literal("silence")
 						.executes(ctx -> silence(ctx.getSource())))
 				.then(Commands.literal("intensity")
@@ -101,6 +110,8 @@ public final class DebugCommands {
 				"[TUP] audio: " + AudioDirector.statusLine(level)), false);
 		source.sendSuccess(() -> Component.literal(
 				"[TUP] play (§23): " + PlayDirector.statusLine(level)), false);
+		source.sendSuccess(() -> Component.literal(
+				"[TUP] stalker (§24): " + StalkerDirector.statusLine(level)), false);
 		source.sendSuccess(() -> Component.literal(
 				"[TUP] events: " + EventEngine.statusLine(level)), false);
 		source.sendSuccess(() -> Component.literal(
@@ -176,6 +187,7 @@ public final class DebugCommands {
 		AudioDirector.silence(level);
 		EventEngine.silence(level);
 		PlayDirector.silence(level);
+		StalkerDirector.silence();
 		source.sendSuccess(() -> Component.literal(
 				"[TUP] all scheduled activity cleared; the presence is quiet again"), false);
 		return 1;
@@ -197,5 +209,28 @@ public final class DebugCommands {
 				"[TUP] debug logging " + (on ? "enabled" : "disabled")
 						+ " — decisions will appear as [TUP Debug] lines in logs/latest.log"), false);
 		return 1;
+	}
+
+	private static int stalker(CommandSourceStack source, String sub) {
+		ServerLevel level = source.getLevel();
+		net.minecraft.server.level.ServerPlayer target = source.getPlayer();
+		if (target == null) {
+			source.sendFailure(Component.literal(
+					"[TUP] /unseen stalker needs a player executor (run it in game, not from the console)"));
+			return 0;
+		}
+		if (!ConfigManager.get().stalkerEnabled) {
+			source.sendFailure(Component.literal("[TUP] stalker disabled in config (stalkerEnabled=false)"));
+			return 0;
+		}
+		String chosen = sub == null ? "status" : sub.toLowerCase(Locale.ROOT);
+		if (StalkerDirector.triggerStalker(level, target, chosen)) {
+			source.sendSuccess(() -> Component.literal(
+					"[TUP] stalker '" + chosen + "' executed — see [TUP Debug] in logs/latest.log"), false);
+			return 1;
+		}
+		source.sendFailure(Component.literal(
+				"[TUP] stalker '" + chosen + "' failed or unknown — use status|clear|reset|force"));
+		return 0;
 	}
 }

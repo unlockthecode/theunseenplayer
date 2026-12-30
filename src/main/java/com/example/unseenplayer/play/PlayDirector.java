@@ -103,10 +103,10 @@ public final class PlayDirector {
 
 	// -- witness guards (§2 "never visible") ------------------------------
 	/** An act is cancelled if any player stands this close to where it happens. */
-	private static final double WITNESS_RADIUS_SQ = 6.0 * 6.0;
+	static final double WITNESS_RADIUS_SQ = 6.0 * 6.0;
 	/** ...or is looking at it within this cone, with clear line of sight. */
-	private static final double SEEN_DOT_THRESHOLD = Math.cos(Math.toRadians(30));
-	private static final double SEEN_MAX_DISTANCE_SQ = 32.0 * 32.0;
+	static final double SEEN_DOT_THRESHOLD = Math.cos(Math.toRadians(30));
+	static final double SEEN_MAX_DISTANCE_SQ = 32.0 * 32.0;
 	/** A player is "with company" (fighting) if a hostile is this close (§23 skip). */
 	private static final double COMBAT_RADIUS = 12.0;
 	/** Combat history this recent means the player is busy surviving (§23 skip). */
@@ -135,9 +135,9 @@ public final class PlayDirector {
 	/**
 	 * Darkness only hides the act from a player looking at the spot from
 	 * beyond this distance; closer than that, a looking player is treated as
-	 * seeing the dig even in the dark (§23 "no player can see the act happen").
+	 * seeing the dig even in the dark (§23 "no player can see the act happen").\n
 	 */
-	private static final double NIGHT_SIGHT_DISTANCE_SQ = 12.0 * 12.0;
+	static final double NIGHT_SIGHT_DISTANCE_SQ = 12.0 * 12.0;
 
 	// -- act geometry -----------------------------------------------------
 	private static final int MESS_AHEAD_MIN = 4;
@@ -156,8 +156,8 @@ public final class PlayDirector {
 	}
 
 	private static boolean scheduled;
-	private static MinecraftServer serverRef;
-	private static final Map<UUID, PlayState> states = new HashMap<>();
+	static MinecraftServer serverRef;
+	static final Map<UUID, PlayState> states = new HashMap<>();
 	private static final List<PendingAct> pending = new ArrayList<>();
 	private static long nextMessTick = Long.MIN_VALUE;
 
@@ -250,7 +250,7 @@ public final class PlayDirector {
 	}
 
 	/** §23 exemptions: mid-fight and sleeping players are left alone. */
-	private static boolean playable(ServerPlayer player) {
+	static boolean playable(ServerPlayer player) {
 		if (player.isSpectator() || player.isSleeping() || player.isRemoved()) {
 			return false;
 		}
@@ -578,7 +578,7 @@ public final class PlayDirector {
 	 * the spot, and nobody is looking at it with clear line of sight in light
 	 * good enough to see ground being dug. Darkness counts as unseen.
 	 */
-	private static boolean unobservedSpot(ServerLevel level, BlockPos pos) {
+	static boolean unobservedSpot(ServerLevel level, BlockPos pos) {
 		for (ServerPlayer other : level.players()) {
 			double distSq = other.distanceToSqr(pos.getX(), pos.getY(), pos.getZ());
 			if (distSq < WITNESS_RADIUS_SQ) {
@@ -671,6 +671,17 @@ public final class PlayDirector {
 		return false;
 	}
 
+	/** Overload for stalker: check block entities around a position in a level. */
+	static boolean blockEntityNearby(BlockPos pos, ServerLevel level) {
+		for (BlockPos p : BlockPos.betweenClosed(pos.offset(-(int) BUILD_RADIUS, -4, -(int) BUILD_RADIUS),
+				pos.offset((int) BUILD_RADIUS, 4, (int) BUILD_RADIUS))) {
+			if (level.getBlockEntity(p) != null) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * Digs the shaft: a short mining rhythm at the spot, then the column is
 	 * removed and left open. The player takes ordinary fall damage if they
@@ -741,7 +752,7 @@ public final class PlayDirector {
 	// -- shared guards ----------------------------------------------------
 
 	/** The player's horizontal walking direction, or null when standing still. */
-	private static Vec3 walkDirection(ServerPlayer player) {
+	static Vec3 walkDirection(ServerPlayer player) {
 		if (!player.onGround()) {
 			return null;
 		}
@@ -758,11 +769,11 @@ public final class PlayDirector {
 	 * or could see it happen. The player may find the result; they never see
 	 * the doing (§23 "deniable and unseen").
 	 */
-	private static boolean farEnough(ServerLevel level, BlockPos pos) {
+	static boolean farEnough(ServerLevel level, BlockPos pos) {
 		return unobservedSpot(level, pos);
 	}
 
-	private static boolean isLookingAt(ServerLevel level, ServerPlayer player, BlockPos pos) {
+	static boolean isLookingAt(ServerLevel level, ServerPlayer player, BlockPos pos) {
 		Vec3 eye = player.getEyePosition();
 		Vec3 target = new Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
 		double dx = target.x - eye.x;

@@ -809,6 +809,53 @@ Direct play is the loudest layer of the experience and therefore the rarest. Int
 - **Play cadence:** first beat 2–5 minutes after the world loads, then 8–22 minutes between beats; reactive interactions have their own 3–8 minute per-player cooldowns; traps carry their own 20–50 minute per-player cooldown and fire on only 22% of beats. All gaps scale by `intensity` through `gapFactor()`.
 - **Debug (§13):** `/unseen play [interact|mess|trap]` forces one act on the executing player with every safety check still applied (a refused trap is reported as scheduled-but-may-be-skipped, and the reason appears as a `[TUP Debug]` line); `/unseen silence` clears pending play acts; `/unseen status` reports the next play beat, pending acts, tracked players, and whether traps are armed.
 
+## **24. The Stalker's Path (owner amendment, 2026-12-21)**
+
+Owner direction: an immortal unseen entity paces behind the player, leaving a dark trail of black concrete, deepslate, and blackstone wherever it walks. Touching it kills. This section is governed by its own safety floor below; where §23 "never lethal" reads as forbidding this, §24 wins — but only for this specific contact mechanic, and only under the conditions listed.
+
+### Doctrine
+
+The stalker is a singular presence — not a mob, not a player, not killable. It walks the world at a slow, patient pace, always behind or beside the player, never ahead where it could be seen approaching. Each block it steps on is converted into a dark variant (deepslate, polished deepslate, blackstone, polished blackstone, basalt, polished basalt, or black concrete) creating a visible trail of "wrong" terrain that the player can find and follow. The act of conversion obeys the same deniability rules as all presence acts: it only happens when no player can see the block (gaze + light guards). You never see the stalker move; you only find the trail it left.
+
+### The stalker's movement
+
+- A single position per player, tracked per world. Starts 16–24 blocks directly behind the player's back on world load or first join.
+- Moves at ≤ 1.2 m/s (sneak speed) toward a point 8–12 blocks behind the player's current position, recalculated each tick. It never overtakes the player; it paces them.
+- Movement is gated by the unified `unobservedSpot` guard (same as §23): the stalker may only convert the block it steps onto when that block is not witnessed — no player within 6 blocks, and no player looking at it with line of sight and light level 7+. Darkness counts as unseen beyond 12 blocks. If the block is watched, the stalker waits (does not advance that tick). This makes the stalker advance when you look away — a weeping-angel rhythm.
+- The stalker follows terrain height: it steps onto the highest solid block at its target x/z (using `MOTION_BLOCKING_NO_LEAVES` heightmap). It never steps into fluid, lava, or void; if the path is blocked it circles around.
+- The stalker is dimension-aware: if the player changes dimension, the stalker re-anchors behind them after a short delay.
+
+### The trail
+
+- Each tick the stalker successfully moves, the block at its new position is converted to a dark block chosen by weighted palette: deepslate (30%), polished deepslate (20%), blackstone (15%), polished blackstone (10%), basalt (10%), polished basalt (5%), black concrete (10%). The result is a mixed, geologically incoherent trail — obviously wrong.
+- Conversion rules: never overwrite a block with a block entity (chests, barrels, etc.); never overwrite within 8 blocks of any block entity (player base protection, §8.8); never convert the block the player is standing on or within 2 blocks of their feet; never convert fluid, air, or non-solid blocks; only convert natural or player-placed solid blocks. The conversion is a simple `setBlock` with flag 3 (notify neighbors + physics).
+
+### Lethal contact (hard safety floor)
+
+If `stalkerLethal` is enabled (default true), physical contact with the stalker kills the player instantly — but only under ALL of the following conditions; if any check fails, contact does nothing:
+
+- **Grace period:** never lethal within the first 20 minutes of a player's session (since first join or world load).
+- **Mode guard:** never lethal to players in creative, spectator, or peaceful mode.
+- **Speed ceiling:** the stalker never moves faster than sneak speed (1.2 m/s); the player can always outrun it by walking (4.3 m/s) or sprinting.
+- **Contact definition:** death occurs only when the player's bounding box intersects the stalker's 1×2×1 volume at its feet position — i.e., the player must physically step into the same block the stalker occupies. No proximity aura, no ranged attack.
+- **Reset on death:** when a player dies to the stalker (or any cause), the stalker re-anchors 20 blocks behind their new spawn point and the grace period restarts.
+- **No kill on spawn:** a player who just joined or respawned cannot be killed for 30 seconds.
+- **Audio escalation:** as the stalker closes distance, ambient cues intensify (warden heartbeat, sculk sensor clicks, faint footsteps) so the player has fair warning before contact becomes possible.
+- **Never an attack:** the stalker does not deal damage; it sets the player's health to 0 via `setHealth(0)`. The death message is generic ("player died") — no custom death message reveals the stalker.
+
+### Config (§12)
+
+- `stalkerEnabled` (default true) — enables the stalker and its trail.
+- `stalkerLethal` (default true) — enables lethal contact; if false, the stalker still walks and leaves a trail but contact is harmless.
+
+### Pacing
+
+The stalker ticks every server tick (20 Hz) but only attempts movement every 2 ticks (10 Hz) for performance. Its maximum advance per attempt is `1.2 / 10 = 0.12` blocks, so it covers ~2.4 blocks/second — slow enough to track, fast enough to feel relentless over minutes. The trail appears gradually; a full 100-block trail takes ~40+ seconds of unwatched movement.
+
+### Implementation status (v0.1.0)
+
+`com.example.unseenplayer.play.StalkerDirector` implements §24. It registers on `SERVER_STARTED` after `PlayDirector`, shares the `unobservedSpot` and `walkDirection` logic from `PlayDirector`, and uses the same per-player `PlayState` for cooldowns (extended with stalker fields). Debug: `/unseen stalker [status|clear|reset|force]` forces the stalker to spawn/advance for testing with all safety checks applied.
+
 ## **21. Final product definition**
 
 The finished mod should create the impression that another player has been independently surviving in the same Minecraft world.

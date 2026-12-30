@@ -32,6 +32,10 @@ public final class ModConfig {
 	public boolean playWithPlayer = true; // reactive interactions and messing pranks
 	public boolean playTraps = true; // §23 terrain traps; requires playWithPlayer
 
+	// The Stalker's Path (§24, owner amendment 2026-12-21).
+	public boolean stalkerEnabled = true; // the stalker and its dark trail
+	public boolean stalkerLethal = true; // lethal contact; requires stalkerEnabled
+
 	/**
 	 * The presence never acts inside this radius of any player (§2).
 	 * Raising it is always safe; lowering it below 64 risks visibility.
@@ -55,6 +59,8 @@ public final class ModConfig {
 		c.dimensionActivity = getBool(p, "dimensionActivity", c.dimensionActivity);
 		c.playWithPlayer = getBool(p, "playWithPlayer", c.playWithPlayer);
 		c.playTraps = getBool(p, "playTraps", c.playTraps);
+		c.stalkerEnabled = getBool(p, "stalkerEnabled", c.stalkerEnabled);
+		c.stalkerLethal = getBool(p, "stalkerLethal", c.stalkerLethal);
 		c.personalAreaDistance = clamp(getInt(p, "personalAreaDistance", c.personalAreaDistance), 32, 512);
 		c.debugMode = getBool(p, "debugMode", c.debugMode);
 		return c;
@@ -74,6 +80,8 @@ public final class ModConfig {
 		p.setProperty("dimensionActivity", Boolean.toString(dimensionActivity));
 		p.setProperty("playWithPlayer", Boolean.toString(playWithPlayer));
 		p.setProperty("playTraps", Boolean.toString(playTraps));
+		p.setProperty("stalkerEnabled", Boolean.toString(stalkerEnabled));
+		p.setProperty("stalkerLethal", Boolean.toString(stalkerLethal));
 		p.setProperty("personalAreaDistance", Integer.toString(personalAreaDistance));
 		p.setProperty("debugMode", Boolean.toString(debugMode));
 		return p;
